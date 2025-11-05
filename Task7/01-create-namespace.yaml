@@ -1,0 +1,98 @@
+---
+# ============================================================
+# СОЗДАНИЕ NAMESPACE С PODSECURITY RESTRICTED
+# ============================================================
+# audit-zone namespace с максимальным уровнем безопасности
+# для тестирования PodSecurity Admission Controller
+# ============================================================
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: audit-zone
+  labels:
+    # PodSecurity labels (Kubernetes 1.23+)
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+
+    # Дополнительные метки для идентификации
+    security-level: high
+    environment: security-testing
+    domain: propdevelopment
+
+  annotations:
+    description: "Namespace для тестирования политик безопасности контейнеров"
+    owner: "security-team"
+    compliance: "152-fz,pci-dss"
+
+---
+# ============================================================
+# СОЗДАНИЕ ДОПОЛНИТЕЛЬНЫХ NAMESPACES ДЛЯ ТЕСТИРОВАНИЯ
+# ============================================================
+
+# Namespace с уровнем baseline (менее строгий)
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: audit-zone-baseline
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/audit: baseline
+    pod-security.kubernetes.io/warn: baseline
+    security-level: medium
+  annotations:
+    description: "Baseline политика для сравнения"
+
+---
+# Namespace с уровнем privileged (без ограничений)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: audit-zone-privileged
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/warn: privileged
+    security-level: low
+  annotations:
+    description: "Privileged политика (без ограничений) для демонстрации"
+
+---
+# ============================================================
+# ИНФОРМАЦИЯ О PODSECURITY УРОВНЯХ
+# ============================================================
+#
+# Kubernetes поддерживает 3 уровня PodSecurity:
+#
+# 1. PRIVILEGED (самый мягкий)
+#    - Нет ограничений
+#    - Любые настройки безопасности разрешены
+#    - Подходит для системных компонентов (kube-system)
+#
+# 2. BASELINE (средний)
+#    - Запрещает известно небезопасные настройки
+#    - Блокирует: hostNetwork, hostPID, hostIPC, hostPath (некоторые)
+#    - Разрешает: runAsUser: 0, привилегированные порты
+#
+# 3. RESTRICTED (самый строгий) ← используется для audit-zone
+#    - Следует best practices безопасности
+#    - Блокирует:
+#      * privileged: true
+#      * hostNetwork, hostPID, hostIPC
+#      * hostPath (все типы)
+#      * runAsUser: 0 (root)
+#      * allowPrivilegeEscalation: true
+#      * capabilities кроме минимального набора
+#    - Требует:
+#      * runAsNonRoot: true
+#      * securityContext.capabilities.drop: ["ALL"]
+#      * readOnlyRootFilesystem: true (рекомендуется)
+#
+# Режимы применения:
+#   - enforce: блокирует создание/обновление пода
+#   - audit: логирует нарушение, но не блокирует
+#   - warn: показывает предупреждение пользователю
+#
+# ============================================================

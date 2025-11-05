@@ -1,0 +1,664 @@
+---
+# ============================================================
+# ROLEBINDINGS ДЛЯ PROPДEVELOPMENT KUBERNETES CLUSTER
+# ============================================================
+# Связывание пользователей с ролями
+# ============================================================
+
+# ============================================================
+# 1. РАЗРАБОТЧИКИ ДОМЕНА ПРОДАЖ
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sales-developers-binding
+  namespace: sales
+subjects:
+- kind: User
+  name: dev-sales-vitrina-1
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: dev-sales-vitrina-2
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: dev-sales-tour-1
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: dev-sales-tour-2
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: dev-sales-deal-1
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: developer-sales
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 2. РАЗРАБОТЧИКИ ДОМЕНА ЖКУ
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: housing-developers-binding
+  namespace: housing
+subjects:
+- kind: User
+  name: dev-housing-mobile-1
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: dev-housing-mobile-2
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: dev-housing-smarthome-1
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: dev-housing-smarthome-2
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: developer-housing
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 3. РАЗРАБОТЧИКИ ФИНАНСОВОГО ДОМЕНА
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: finance-developers-binding
+  namespace: finance
+subjects:
+- kind: User
+  name: dev-finance-accounting-1
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: dev-finance-accounting-2
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: developer-finance
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 4. РАЗРАБОТЧИКИ ДОМЕНА ДАННЫХ
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: data-developers-binding
+  namespace: data
+subjects:
+- kind: User
+  name: dev-data-bi-1
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: dev-data-bi-2
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: developer-data
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 5. DEVOPS КОМАНДА (ClusterRoleBinding)
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: devops-team-binding
+subjects:
+- kind: User
+  name: devops-engineer-1
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: devops-engineer-2
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: devops-engineer-3
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: devops-senior
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: devops-engineer
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 6. КОМАНДА ПОДДЕРЖКИ - READ-ONLY VIEWER
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: support-team-viewer-binding
+subjects:
+- kind: User
+  name: support-specialist-1
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: support-specialist-2
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: support-specialist-3
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: read-only-viewer
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 7. КОМАНДА ПОДДЕРЖКИ - LOGS READER
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: support-team-logs-binding
+subjects:
+- kind: User
+  name: support-specialist-1
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: support-specialist-2
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: support-specialist-3
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: logs-reader
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 8. КОМАНДА МОНИТОРИНГА - LOGS READER
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: monitoring-team-logs-binding
+subjects:
+- kind: User
+  name: monitoring-engineer-1
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: monitoring-engineer-2
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: logs-reader
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 9. КОМАНДА БЕЗОПАСНОСТИ - SECRET MANAGER FINANCE
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: security-team-finance-binding
+  namespace: finance
+subjects:
+- kind: User
+  name: security-specialist
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: security-assistant
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: secret-manager-finance
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 10. КОМАНДА БЕЗОПАСНОСТИ - SECRET MANAGER HOUSING
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: security-team-housing-binding
+  namespace: housing
+subjects:
+- kind: User
+  name: security-specialist
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: security-assistant
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: secret-manager-housing
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 11. КОМАНДА БЕЗОПАСНОСТИ - READ-ONLY VIEWER (для аудита)
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: security-team-viewer-binding
+subjects:
+- kind: User
+  name: security-specialist
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: security-assistant
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: read-only-viewer
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 12. СЕТЕВЫЕ АДМИНИСТРАТОРЫ
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: network-admins-binding
+subjects:
+- kind: User
+  name: network-admin-1
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: network-admin-2
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: network-admin
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 13. АДМИНИСТРАТОРЫ ХРАНИЛИЩА
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: storage-admins-binding
+subjects:
+- kind: User
+  name: storage-admin-1
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: storage-admin-2
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: pv-admin
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 14. ЛИД ДОМЕНА ПРОДАЖ - NAMESPACE ADMIN
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: domain-lead-sales-binding
+  namespace: sales
+subjects:
+- kind: User
+  name: domain-lead-sales
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: namespace-admin
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 15. ЛИД ДОМЕНА ЖКУ - NAMESPACE ADMIN
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: domain-lead-housing-binding
+  namespace: housing
+subjects:
+- kind: User
+  name: domain-lead-housing
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: namespace-admin
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 16. ЛИД ФИНАНСОВОГО ДОМЕНА - NAMESPACE ADMIN
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: domain-lead-finance-binding
+  namespace: finance
+subjects:
+- kind: User
+  name: domain-lead-finance
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: namespace-admin
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 17. ЛИД ДОМЕНА ДАННЫХ - NAMESPACE ADMIN
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: domain-lead-data-binding
+  namespace: data
+subjects:
+- kind: User
+  name: domain-lead-data
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: namespace-admin
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 18. АДМИНИСТРАТОРЫ ПЛАТФОРМЫ - CLUSTER ADMIN
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: platform-admins-binding
+subjects:
+- kind: User
+  name: cto
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: chief-architect
+  apiGroup: rbac.authorization.k8s.io
+- kind: User
+  name: senior-devops-lead
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: cluster-admin
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 19. CI/CD SERVICE ACCOUNTS - GITLAB RUNNER (Sales)
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gitlab-runner-sales-binding
+  namespace: sales
+subjects:
+- kind: ServiceAccount
+  name: gitlab-runner
+  namespace: sales
+roleRef:
+  kind: Role
+  name: cicd-deployer
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 20. CI/CD SERVICE ACCOUNTS - GITLAB RUNNER (Housing)
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gitlab-runner-housing-binding
+  namespace: housing
+subjects:
+- kind: ServiceAccount
+  name: gitlab-runner
+  namespace: housing
+roleRef:
+  kind: Role
+  name: cicd-deployer
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 21. CI/CD SERVICE ACCOUNTS - GITLAB RUNNER (Finance)
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gitlab-runner-finance-binding
+  namespace: finance
+subjects:
+- kind: ServiceAccount
+  name: gitlab-runner
+  namespace: finance
+roleRef:
+  kind: Role
+  name: cicd-deployer
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 22. CI/CD SERVICE ACCOUNTS - GITLAB RUNNER (Data)
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gitlab-runner-data-binding
+  namespace: data
+subjects:
+- kind: ServiceAccount
+  name: gitlab-runner
+  namespace: data
+roleRef:
+  kind: Role
+  name: cicd-deployer
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 23. CI/CD SERVICE ACCOUNTS - JENKINS AGENT (Sales)
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: jenkins-agent-sales-binding
+  namespace: sales
+subjects:
+- kind: ServiceAccount
+  name: jenkins-agent
+  namespace: sales
+roleRef:
+  kind: Role
+  name: cicd-deployer
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 24. CI/CD SERVICE ACCOUNTS - JENKINS AGENT (Housing)
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: jenkins-agent-housing-binding
+  namespace: housing
+subjects:
+- kind: ServiceAccount
+  name: jenkins-agent
+  namespace: housing
+roleRef:
+  kind: Role
+  name: cicd-deployer
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 25. CI/CD SERVICE ACCOUNTS - JENKINS AGENT (Finance)
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: jenkins-agent-finance-binding
+  namespace: finance
+subjects:
+- kind: ServiceAccount
+  name: jenkins-agent
+  namespace: finance
+roleRef:
+  kind: Role
+  name: cicd-deployer
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 26. CI/CD SERVICE ACCOUNTS - JENKINS AGENT (Data)
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: jenkins-agent-data-binding
+  namespace: data
+subjects:
+- kind: ServiceAccount
+  name: jenkins-agent
+  namespace: data
+roleRef:
+  kind: Role
+  name: cicd-deployer
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 27. MONITORING SERVICE ACCOUNTS - PROMETHEUS
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: prometheus-monitoring-binding
+subjects:
+- kind: ServiceAccount
+  name: prometheus
+  namespace: monitoring
+roleRef:
+  kind: ClusterRole
+  name: monitoring-reader
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 28. MONITORING SERVICE ACCOUNTS - GRAFANA
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: grafana-monitoring-binding
+subjects:
+- kind: ServiceAccount
+  name: grafana
+  namespace: monitoring
+roleRef:
+  kind: ClusterRole
+  name: monitoring-reader
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 29. APPLICATION SERVICE ACCOUNTS - SECRET READER (Sales)
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sales-apps-secret-reader-binding
+  namespace: sales
+subjects:
+- kind: ServiceAccount
+  name: sales-showcase-sa
+  namespace: sales
+- kind: ServiceAccount
+  name: sales-tour-sa
+  namespace: sales
+- kind: ServiceAccount
+  name: sales-deal-sa
+  namespace: sales
+roleRef:
+  kind: Role
+  name: secret-reader
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 30. APPLICATION SERVICE ACCOUNTS - SECRET READER (Housing)
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: housing-apps-secret-reader-binding
+  namespace: housing
+subjects:
+- kind: ServiceAccount
+  name: housing-mobile-sa
+  namespace: housing
+- kind: ServiceAccount
+  name: housing-smarthome-sa
+  namespace: housing
+- kind: ServiceAccount
+  name: housing-intercom-sa
+  namespace: housing
+- kind: ServiceAccount
+  name: housing-gate-sa
+  namespace: housing
+roleRef:
+  kind: Role
+  name: secret-reader
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 31. APPLICATION SERVICE ACCOUNTS - SECRET READER (Finance)
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: finance-apps-secret-reader-binding
+  namespace: finance
+subjects:
+- kind: ServiceAccount
+  name: finance-accounting-sa
+  namespace: finance
+- kind: ServiceAccount
+  name: finance-payment-sa
+  namespace: finance
+roleRef:
+  kind: Role
+  name: secret-reader
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# ============================================================
+# 32. APPLICATION SERVICE ACCOUNTS - SECRET READER (Data)
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: data-apps-secret-reader-binding
+  namespace: data
+subjects:
+- kind: ServiceAccount
+  name: data-bi-sa
+  namespace: data
+- kind: ServiceAccount
+  name: data-warehouse-sa
+  namespace: data
+roleRef:
+  kind: Role
+  name: secret-reader
+  apiGroup: rbac.authorization.k8s.io

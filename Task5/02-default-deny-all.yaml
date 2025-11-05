@@ -1,0 +1,108 @@
+---
+# ============================================================
+# DEFAULT DENY ALL TRAFFIC
+# ============================================================
+# По умолчанию запрещаем весь входящий и исходящий трафик
+# во всех namespace. Это базовая политика безопасности.
+# Затем мы явно разрешим только необходимые соединения.
+# ============================================================
+
+# ============================================================
+# SALES NAMESPACE - Default Deny All
+# ============================================================
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all-ingress
+  namespace: sales
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all-egress
+  namespace: sales
+spec:
+  podSelector: {}
+  policyTypes:
+  - Egress
+
+# ============================================================
+# HOUSING NAMESPACE - Default Deny All
+# ============================================================
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all-ingress
+  namespace: housing
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all-egress
+  namespace: housing
+spec:
+  podSelector: {}
+  policyTypes:
+  - Egress
+
+# ============================================================
+# FINANCE NAMESPACE - Default Deny All (CRITICAL - PCI DSS)
+# ============================================================
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all-ingress
+  namespace: finance
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all-egress
+  namespace: finance
+spec:
+  podSelector: {}
+  policyTypes:
+  - Egress
+
+# ============================================================
+# DATA NAMESPACE - Default Deny All
+# ============================================================
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all-ingress
+  namespace: data
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all-egress
+  namespace: data
+spec:
+  podSelector: {}
+  policyTypes:
+  - Egress

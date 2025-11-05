@@ -1,0 +1,357 @@
+---
+# ============================================================
+# OPA GATEKEEPER: CONSTRAINT TEMPLATE - RUN AS NON-ROOT
+# ============================================================
+# ЦЕЛЬ: Требовать запуск от non-root пользователя
+# РИСК: Root процессы имеют больше привилегий для атак
+# ДЕЙСТВИЕ: DENY если runAsNonRoot != true или runAsUser == 0
+# ============================================================
+
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8spsprunasnonroot
+  annotations:
+    metadata.gatekeeper.sh/title: "Run As Non-Root User"
+    metadata.gatekeeper.sh/version: 1.0.0
+    description: >-
+      Требует, чтобы контейнеры запускались от non-root пользователя.
+      Запуск от root (UID 0) увеличивает impact при компрометации,
+      облегчает эскалацию привилегий и container escape.
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sPSPRunAsNonRoot
+      validation:
+        openAPIV3Schema:
+          type: object
+          description: >-
+            Требует runAsNonRoot: true и запрещает runAsUser: 0.
+          properties:
+            runAsUser:
+              description: >-
+                Требование к runAsUser:
+                - MustRunAsNonRoot: запрещает UID 0
+                - MayRunAsNonRoot: предупреждение если UID 0
+              type: object
+              properties:
+                rule:
+                  type: string
+                  enum:
+                    - MustRunAsNonRoot
+                    - MayRunAsNonRoot
+                ranges:
+                  type: array
+                  description: >-
+                    Разрешённые диапазоны UID (опционально).
+                    Например: [{min: 1000, max: 65535}]
+                  items:
+                    type: object
+                    properties:
+                      min:
+                        type: integer
+                      max:
+                        type: integer
+
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8spsprunasnonroot
+
+        import future.keywords.in
+
+        # VIOLATION #1: Pod-level runAsNonRoot не установлен
+        violation[{"msg": msg, "details": {}}] {
+            not input_run_as_non_root_required(input.review.object.spec)
+            msg := "runAsNonRoot должен быть true на уровне pod spec"
+        }
+
+        # VIOLATION #2: Pod-level runAsUser == 0
+        violation[{"msg": msg, "details": {}}] {
+            input.review.object.spec.securityContext.runAsUser == 0
+            msg := "runAsUser: 0 (root) запрещён на уровне pod spec"
+        }
+
+        # VIOLATION #3: Container-level runAsNonRoot != true
+        violation[{"msg": msg, "details": {}}] {
+            container := input_containers[_]
+            not input_container_run_as_non_root_required(container)
+            msg := sprintf("Container '%v' не имеет runAsNonRoot: true", [container.name])
+        }
+
+        # VIOLATION #4: Container-level runAsUser == 0
+        violation[{"msg": msg, "details": {}}] {
+            container := input_containers[_]
+            has_field(container, "securityContext")
+            has_field(container.securityContext, "runAsUser")
+            container.securityContext.runAsUser == 0
+            msg := sprintf("Container '%v' имеет runAsUser: 0 (root)", [container.name])
+        }
+
+        # VIOLATION #5: runAsUser вне разрешённого диапазона
+        violation[{"msg": msg, "details": {}}] {
+            container := input_containers[_]
+            has_field(container, "securityContext")
+            has_field(container.securityContext, "runAsUser")
+            uid := container.securityContext.runAsUser
+            not is_in_allowed_range(uid)
+            msg := sprintf("Container '%v' имеет runAsUser: %v, что вне разрешённого диапазона", [container.name, uid])
+        }
+
+        # VIOLATION #6: allowPrivilegeEscalation не установлен в false
+        violation[{"msg": msg, "details": {}}] {
+            container := input_containers[_]
+            not input_allow_privilege_escalation_false(container)
+            msg := sprintf("Container '%v' должен иметь allowPrivilegeEscalation: false", [container.name])
+        }
+
+        # Проверка pod-level runAsNonRoot
+        input_run_as_non_root_required(spec) {
+            has_field(spec, "securityContext")
+            has_field(spec.securityContext, "runAsNonRoot")
+            spec.securityContext.runAsNonRoot
+        }
+
+        # Проверка container-level runAsNonRoot
+        input_container_run_as_non_root_required(container) {
+            # Если на container level указан runAsNonRoot: true
+            has_field(container, "securityContext")
+            has_field(container.securityContext, "runAsNonRoot")
+            container.securityContext.runAsNonRoot
+        }
+
+        input_container_run_as_non_root_required(container) {
+            # Или если на pod level указан runAsNonRoot: true
+            # и container не переопределяет
+            input_run_as_non_root_required(input.review.object.spec)
+            not has_field(container, "securityContext")
+        }
+
+        input_container_run_as_non_root_required(container) {
+            input_run_as_non_root_required(input.review.object.spec)
+            has_field(container, "securityContext")
+            not has_field(container.securityContext, "runAsNonRoot")
+        }
+
+        # Проверка allowPrivilegeEscalation: false
+        input_allow_privilege_escalation_false(container) {
+            has_field(container, "securityContext")
+            has_field(container.securityContext, "allowPrivilegeEscalation")
+            container.securityContext.allowPrivilegeEscalation == false
+        }
+
+        # Проверка диапазона UID
+        is_in_allowed_range(uid) {
+            # Если ranges не указаны, разрешены все UID > 0
+            not input.parameters.runAsUser.ranges
+            uid > 0
+        }
+
+        is_in_allowed_range(uid) {
+            # Проверка по указанным ranges
+            ranges := input.parameters.runAsUser.ranges
+            range := ranges[_]
+            uid >= range.min
+            uid <= range.max
+        }
+
+        # Получение всех контейнеров
+        input_containers[c] {
+            c := input.review.object.spec.containers[_]
+        }
+
+        input_containers[c] {
+            c := input.review.object.spec.initContainers[_]
+        }
+
+        input_containers[c] {
+            c := input.review.object.spec.ephemeralContainers[_]
+        }
+
+        # Helper: проверка наличия поля
+        has_field(object, field) {
+            object[field]
+        }
+
+---
+# ============================================================
+# ОБЪЯСНЕНИЕ REGO ПОЛИТИКИ
+# ============================================================
+#
+# Эта политика проверяет 6 типов нарушений:
+#
+# 1. runAsNonRoot не установлен на pod level
+#    - Проверка: spec.securityContext.runAsNonRoot
+#    - Требование: должно быть true
+#
+# 2. runAsUser: 0 на pod level
+#    - Прямое указание root UID
+#    - Блокируется всегда
+#
+# 3. runAsNonRoot не установлен на container level
+#    - Может наследоваться от pod level
+#    - Или должен быть указан явно
+#
+# 4. runAsUser: 0 на container level
+#    - Переопределение pod-level настроек
+#    - Блокируется всегда
+#
+# 5. runAsUser вне разрешённого диапазона
+#    - Например: системные UID 1-999
+#    - Можно задать ranges: [{min: 1000, max: 65535}]
+#
+# 6. allowPrivilegeEscalation не false
+#    - Должен быть явно false
+#    - Предотвращает эскалацию через setuid binaries
+#
+# ============================================================
+# ПОЧЕМУ ЭТО ВАЖНО
+# ============================================================
+#
+# Запуск от root (UID 0) создаёт риски:
+#
+# 1. Эскалация привилегий:
+#    - Kernel exploits более эффективны с root
+#    - CVE-2019-5736 (runc): root может перезаписать runc binary
+#    - CVE-2022-0492 (cgroups): эскалация через cgroups
+#
+# 2. Больший урон при компрометации:
+#    - Полный доступ к файлам контейнера
+#    - Возможность изменения любых файлов
+#    - Установка backdoors, rootkits
+#
+# 3. Container escape:
+#    - Root + capabilities = высокий риск escape
+#    - /proc, /sys доступны для манипуляций
+#    - Возможность монтирования файловых систем
+#
+# 4. Compliance нарушения:
+#    - PCI DSS требует принцип минимальных привилегий
+#    - CIS Benchmark 5.2.6: "Run as non-root"
+#    - 152-ФЗ: требование защиты ПДн
+#
+# ============================================================
+# ПРИМЕРЫ КОНФИГУРАЦИИ
+# ============================================================
+#
+# ❌ НАРУШЕНИЕ - Root user:
+# spec:
+#   containers:
+#   - name: nginx
+#     image: nginx:1.25
+#     securityContext:
+#       runAsUser: 0  # ❌ Root!
+#
+# ❌ НАРУШЕНИЕ - runAsNonRoot не установлен:
+# spec:
+#   containers:
+#   - name: nginx
+#     image: nginx:1.25
+#     # securityContext отсутствует ❌
+#
+# ✅ ПРАВИЛЬНО - Non-root:
+# spec:
+#   securityContext:
+#     runAsNonRoot: true
+#     runAsUser: 1000
+#     fsGroup: 2000
+#   containers:
+#   - name: nginx
+#     image: nginxinc/nginx-unprivileged:1.25-alpine
+#     securityContext:
+#       runAsNonRoot: true
+#       runAsUser: 101
+#       allowPrivilegeEscalation: false
+#
+# ============================================================
+# ИСКЛЮЧЕНИЯ
+# ============================================================
+#
+# initContainers иногда требуют root для setup:
+# - Изменение ownership файлов
+# - Установка зависимостей
+#
+# Решение:
+# 1. По возможности избегайте root даже в initContainers
+# 2. Используйте fsGroup для доступа к volumes
+# 3. Если необходимо, создайте отдельный Constraint
+#    только для main containers (не для initContainers)
+#
+# Для PropDevelopment: исключения НЕ допускаются!
+# Все контейнеры (включая init) должны быть non-root.
+#
+# ============================================================
+# ПАРАМЕТРЫ CONSTRAINT
+# ============================================================
+#
+# Базовая конфигурация (блокирует только root):
+# parameters:
+#   runAsUser:
+#     rule: MustRunAsNonRoot
+#
+# Строгая конфигурация (требует UID >= 1000):
+# parameters:
+#   runAsUser:
+#     rule: MustRunAsNonRoot
+#     ranges:
+#     - min: 1000
+#       max: 65535
+#
+# Для PropDevelopment рекомендуется строгая конфигурация!
+#
+# ============================================================
+# СООТВЕТСТВИЕ СТАНДАРТАМ
+# ============================================================
+#
+# ✅ CIS Kubernetes Benchmark 5.2.6:
+#    "Minimize admission of root containers"
+#
+# ✅ PodSecurity restricted level:
+#    Требует runAsNonRoot: true
+#
+# ✅ OWASP Container Security:
+#    "Run as non-root user"
+#
+# ✅ PCI DSS Requirement 2.2.4:
+#    "Limit administrative capabilities to necessary personnel"
+#
+# ✅ 152-ФЗ Статья 19:
+#    "Принцип минимальных привилегий"
+#
+# ============================================================
+# PROPDEVELOPMENT КОНТЕКСТ
+# ============================================================
+#
+# Все микросервисы PropDevelopment должны работать non-root:
+#
+# - Finance: особо критично (PCI DSS)
+#   - Payment processing от UID 2000
+#   - Banking integration от UID 2001
+#
+# - Housing: защита биометрии (152-ФЗ)
+#   - Biometric API от UID 3000
+#   - Face recognition от UID 3001
+#
+# - Sales: защита CRM (GDPR)
+#   - Customer API от UID 4000
+#   - CRM sync от UID 4001
+#
+# - Data: защита BI
+#   - Analytics от UID 5000
+#   - Reporting от UID 5001
+#
+# ============================================================
+# ТЕСТИРОВАНИЕ
+# ============================================================
+#
+# $ kubectl apply -f insecure-manifests/03-root-user-pod.yaml
+# Error: runAsUser: 0 (root) запрещён на уровне pod spec
+#
+# $ kubectl apply -f secure-manifests/03-secure.yaml
+# pod/secure-pod-03 created  # ✅ Успешно
+#
+# $ kubectl exec secure-pod-03 -- id
+# uid=101(nginx) gid=101(nginx) groups=101(nginx)
+#
+# ============================================================

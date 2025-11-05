@@ -1,0 +1,539 @@
+---
+# ============================================================
+# РАЗВЕРТЫВАНИЕ ТЕСТОВЫХ ПОДОВ ДЛЯ PROPДEVELOPMENT
+# ============================================================
+# Создание тестовых приложений в каждом домене для проверки
+# Network Policies
+# ============================================================
+
+# ============================================================
+# ДОМЕН SALES - 4 пода (front-end, back-end-api, admin-front-end, admin-back-end-api)
+# ============================================================
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sales-frontend
+  namespace: sales
+  labels:
+    app: sales-frontend
+    role: front-end
+    tier: frontend
+    domain: sales
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sales-frontend
+  namespace: sales
+spec:
+  selector:
+    app: sales-frontend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sales-backend-api
+  namespace: sales
+  labels:
+    app: sales-backend
+    role: back-end-api
+    tier: backend
+    domain: sales
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sales-backend-api
+  namespace: sales
+spec:
+  selector:
+    app: sales-backend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sales-admin-frontend
+  namespace: sales
+  labels:
+    app: sales-admin-frontend
+    role: admin-front-end
+    tier: frontend
+    domain: sales
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sales-admin-frontend
+  namespace: sales
+spec:
+  selector:
+    app: sales-admin-frontend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sales-admin-backend-api
+  namespace: sales
+  labels:
+    app: sales-admin-backend
+    role: admin-back-end-api
+    tier: backend
+    domain: sales
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sales-admin-backend-api
+  namespace: sales
+spec:
+  selector:
+    app: sales-admin-backend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+
+# ============================================================
+# ДОМЕН HOUSING - 4 пода
+# ============================================================
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: housing-frontend
+  namespace: housing
+  labels:
+    app: housing-frontend
+    role: front-end
+    tier: frontend
+    domain: housing
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: housing-frontend
+  namespace: housing
+spec:
+  selector:
+    app: housing-frontend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: housing-backend-api
+  namespace: housing
+  labels:
+    app: housing-backend
+    role: back-end-api
+    tier: backend
+    domain: housing
+    data-sensitivity: high  # Биометрические данные
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: housing-backend-api
+  namespace: housing
+spec:
+  selector:
+    app: housing-backend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: housing-admin-frontend
+  namespace: housing
+  labels:
+    app: housing-admin-frontend
+    role: admin-front-end
+    tier: frontend
+    domain: housing
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: housing-admin-frontend
+  namespace: housing
+spec:
+  selector:
+    app: housing-admin-frontend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: housing-admin-backend-api
+  namespace: housing
+  labels:
+    app: housing-admin-backend
+    role: admin-back-end-api
+    tier: backend
+    domain: housing
+    data-sensitivity: high
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: housing-admin-backend-api
+  namespace: housing
+spec:
+  selector:
+    app: housing-admin-backend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+
+# ============================================================
+# ДОМЕН FINANCE - 4 пода (PCI DSS требования)
+# ============================================================
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: finance-frontend
+  namespace: finance
+  labels:
+    app: finance-frontend
+    role: front-end
+    tier: frontend
+    domain: finance
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: finance-frontend
+  namespace: finance
+spec:
+  selector:
+    app: finance-frontend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: finance-backend-api
+  namespace: finance
+  labels:
+    app: finance-backend
+    role: back-end-api
+    tier: backend
+    domain: finance
+    data-sensitivity: critical  # Платежные данные (PCI DSS)
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: finance-backend-api
+  namespace: finance
+spec:
+  selector:
+    app: finance-backend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: finance-admin-frontend
+  namespace: finance
+  labels:
+    app: finance-admin-frontend
+    role: admin-front-end
+    tier: frontend
+    domain: finance
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: finance-admin-frontend
+  namespace: finance
+spec:
+  selector:
+    app: finance-admin-frontend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: finance-admin-backend-api
+  namespace: finance
+  labels:
+    app: finance-admin-backend
+    role: admin-back-end-api
+    tier: backend
+    domain: finance
+    data-sensitivity: critical
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: finance-admin-backend-api
+  namespace: finance
+spec:
+  selector:
+    app: finance-admin-backend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+
+# ============================================================
+# ДОМЕН DATA - 4 пода
+# ============================================================
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: data-frontend
+  namespace: data
+  labels:
+    app: data-frontend
+    role: front-end
+    tier: frontend
+    domain: data
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: data-frontend
+  namespace: data
+spec:
+  selector:
+    app: data-frontend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: data-backend-api
+  namespace: data
+  labels:
+    app: data-backend
+    role: back-end-api
+    tier: backend
+    domain: data
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: data-backend-api
+  namespace: data
+spec:
+  selector:
+    app: data-backend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: data-admin-frontend
+  namespace: data
+  labels:
+    app: data-admin-frontend
+    role: admin-front-end
+    tier: frontend
+    domain: data
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: data-admin-frontend
+  namespace: data
+spec:
+  selector:
+    app: data-admin-frontend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: data-admin-backend-api
+  namespace: data
+  labels:
+    app: data-admin-backend
+    role: admin-back-end-api
+    tier: backend
+    domain: data
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: data-admin-backend-api
+  namespace: data
+spec:
+  selector:
+    app: data-admin-backend
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80

@@ -1,0 +1,286 @@
+---
+# ============================================================
+# OPA GATEKEEPER: CONSTRAINT TEMPLATE - HOSTPATH VOLUMES
+# ============================================================
+# ЦЕЛЬ: Блокировать использование hostPath volumes
+# РИСК: Доступ к файловой системе хоста, утечка secrets
+# ДЕЙСТВИЕ: DENY при volumes[].hostPath
+# ============================================================
+
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8spsphostfilesystem
+  annotations:
+    metadata.gatekeeper.sh/title: "Host Filesystem"
+    metadata.gatekeeper.sh/version: 1.0.0
+    description: >-
+      Запрещает использование hostPath volumes.
+      hostPath даёт контейнеру доступ к файловой системе хоста,
+      что может привести к чтению secrets других подов,
+      модификации системных файлов, container escape.
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sPSPHostFilesystem
+      validation:
+        openAPIV3Schema:
+          type: object
+          description: >-
+            Контролирует использование hostPath volumes и других
+            типов volumes, дающих доступ к файловой системе хоста.
+          properties:
+            allowedHostPaths:
+              description: >-
+                Список разрешённых hostPath префиксов.
+                Используйте ТОЛЬКО для системных компонентов.
+                Пример: ["/var/lib/kubelet/plugins"]
+              type: array
+              items:
+                type: object
+                properties:
+                  pathPrefix:
+                    type: string
+                    description: Разрешённый path prefix
+                  readOnly:
+                    type: boolean
+                    description: Должен ли быть volume read-only
+
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8spsphostfilesystem
+
+        import future.keywords.in
+
+        # Проверка hostPath volumes
+        violation[{"msg": msg, "details": {}}] {
+            volume := input_hostpath_volumes[_]
+            not input_hostpath_allowed(volume)
+            msg := sprintf("hostPath volume запрещён: %v (path: %v)", [volume.name, volume.hostPath.path])
+        }
+
+        # Проверка hostIPC, hostPID, hostNetwork
+        violation[{"msg": msg, "details": {}}] {
+            input_share_hostnamespace(input.review.object)
+            msg := "Использование host namespaces (hostIPC/hostPID/hostNetwork) запрещено"
+        }
+
+        # Получение всех hostPath volumes
+        input_hostpath_volumes[v] {
+            v := input.review.object.spec.volumes[_]
+            has_field(v, "hostPath")
+        }
+
+        # Проверка, разрешён ли hostPath
+        input_hostpath_allowed(volume) {
+            # Если allowedHostPaths не задан, блокировать все
+            not input.parameters.allowedHostPaths
+            false
+        }
+
+        input_hostpath_allowed(volume) {
+            allowedPaths := input.parameters.allowedHostPaths
+            count(allowedPaths) == 0
+            false
+        }
+
+        input_hostpath_allowed(volume) {
+            allowedPaths := input.parameters.allowedHostPaths
+            allowedPath := allowedPaths[_]
+            path_matches(allowedPath.pathPrefix, volume.hostPath.path)
+            not allowedPath.readOnly == true
+        }
+
+        input_hostpath_allowed(volume) {
+            allowedPaths := input.parameters.allowedHostPaths
+            allowedPath := allowedPaths[_]
+            path_matches(allowedPath.pathPrefix, volume.hostPath.path)
+            allowedPath.readOnly
+            not writeable_input_volume_mounts(volume.name)
+        }
+
+        # Проверка совпадения путей
+        path_matches(prefix, path) {
+            startswith(path, prefix)
+        }
+
+        # Проверка на writable mounts
+        writeable_input_volume_mounts(volume_name) {
+            container := input_containers[_]
+            mount := container.volumeMounts[_]
+            mount.name == volume_name
+            not mount.readOnly
+        }
+
+        # Проверка host namespaces
+        input_share_hostnamespace(o) {
+            o.spec.hostIPC
+        }
+
+        input_share_hostnamespace(o) {
+            o.spec.hostPID
+        }
+
+        input_share_hostnamespace(o) {
+            o.spec.hostNetwork
+        }
+
+        # Получение всех контейнеров
+        input_containers[c] {
+            c := input.review.object.spec.containers[_]
+        }
+
+        input_containers[c] {
+            c := input.review.object.spec.initContainers[_]
+        }
+
+        input_containers[c] {
+            c := input.review.object.spec.ephemeralContainers[_]
+        }
+
+        # Helper: проверка наличия поля
+        has_field(object, field) {
+            object[field]
+        }
+
+---
+# ============================================================
+# ОБЪЯСНЕНИЕ REGO ПОЛИТИКИ
+# ============================================================
+#
+# Эта политика блокирует 4 типа нарушений:
+#
+# 1. hostPath volumes:
+#    - Проверяет volumes[].hostPath
+#    - Сравнивает с allowedHostPaths (если указаны)
+#    - Блокирует writable mounts даже для allowed paths
+#
+# 2. hostIPC: true
+#    - Даёт доступ к IPC namespace хоста
+#    - Риск: shared memory атаки
+#
+# 3. hostPID: true
+#    - Даёт возможность видеть процессы хоста
+#    - Риск: информация о других контейнерах
+#
+# 4. hostNetwork: true
+#    - Даёт доступ к network namespace хоста
+#    - Риск: sniffing трафика других подов
+#
+# path_matches(prefix, path):
+#   - Проверяет, начинается ли path с prefix
+#   - Пример: "/var/lib" matches "/var/lib/kubelet/plugins"
+#
+# writeable_input_volume_mounts(volume_name):
+#   - Проверяет, есть ли volumeMount без readOnly: true
+#   - Если есть -> volume считается writable
+#
+# ============================================================
+# ПРИМЕРЫ НАРУШЕНИЙ
+# ============================================================
+#
+# НАРУШЕНИЕ #1: hostPath volume
+# volumes:
+# - name: host-root
+#   hostPath:
+#     path: /
+#     type: Directory
+#
+# ❌ ЗАБЛОКИРОВАНО:
+# hostPath volume запрещён: host-root (path: /)
+#
+# НАРУШЕНИЕ #2: hostNetwork
+# spec:
+#   hostNetwork: true
+#
+# ❌ ЗАБЛОКИРОВАНО:
+# Использование host namespaces (hostIPC/hostPID/hostNetwork) запрещено
+#
+# ✅ РАЗРЕШЕНО:
+# volumes:
+# - name: cache
+#   emptyDir: {}
+# - name: config
+#   configMap:
+#     name: app-config
+# - name: data
+#   persistentVolumeClaim:
+#     claimName: app-pvc
+#
+# ============================================================
+# ИСКЛЮЧЕНИЯ (allowedHostPaths)
+# ============================================================
+#
+# Для системных компонентов в kube-system можно разрешить
+# конкретные пути:
+#
+# parameters:
+#   allowedHostPaths:
+#   - pathPrefix: "/var/lib/kubelet/plugins"
+#     readOnly: false  # Для CSI drivers
+#   - pathPrefix: "/var/log"
+#     readOnly: true   # Для log collectors
+#   - pathPrefix: "/sys"
+#     readOnly: true   # Для monitoring
+#
+# ВАЖНО: В audit-zone, finance, housing, sales, data
+# allowedHostPaths должен быть ПУСТЫМ!
+#
+# ============================================================
+# СООТВЕТСТВИЕ СТАНДАРТАМ
+# ============================================================
+#
+# ✅ CIS Kubernetes Benchmark 5.2.4:
+#    "Minimize the admission of containers with hostPath volumes"
+#
+# ✅ PodSecurity restricted level:
+#    Блокирует hostPath, hostIPC, hostPID, hostNetwork
+#
+# ✅ PCI DSS Requirement 3.4:
+#    "Render cardholder data unreadable" - изоляция данных
+#
+# ✅ 152-ФЗ Статья 19:
+#    Изоляция персональных данных от других систем
+#
+# ============================================================
+# PROPDEVELOPMENT КОНТЕКСТ
+# ============================================================
+#
+# Реальные риски при использовании hostPath:
+#
+# 1. Finance domain:
+#    - Чтение /var/lib/kubelet/pods/*/volumes/kubernetes.io~secret/
+#    - Утечка database credentials, API keys
+#    - Нарушение PCI DSS
+#
+# 2. Housing domain:
+#    - Доступ к биометрическим данным других подов
+#    - Нарушение 152-ФЗ
+#    - Административная ответственность
+#
+# 3. Sales domain:
+#    - Чтение CRM данных клиентов
+#    - Нарушение GDPR (если есть EU клиенты)
+#
+# 4. Data domain:
+#    - Утечка BI/аналитики
+#    - Конкурентная информация
+#
+# Реальный инцидент в PropDevelopment:
+# "Клиенты видят данные других клиентов"
+# - Возможная причина: hostPath volume с доступом к shared storage
+#
+# ============================================================
+# ТЕСТИРОВАНИЕ
+# ============================================================
+#
+# $ kubectl apply -f insecure-manifests/02-hostpath-pod.yaml
+# Error: hostPath volume запрещён: host-root (path: /)
+#
+# $ kubectl apply -f secure-manifests/02-secure.yaml
+# persistentvolumeclaim/secure-storage-pvc created
+# pod/secure-pod-02 created  # ✅ Успешно
+#
+# ============================================================

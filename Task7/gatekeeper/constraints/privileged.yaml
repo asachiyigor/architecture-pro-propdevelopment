@@ -1,0 +1,223 @@
+---
+# ============================================================
+# OPA GATEKEEPER: CONSTRAINT - PRIVILEGED CONTAINERS
+# ============================================================
+# ПРИМЕНЯЕТ: ConstraintTemplate k8spspprivilegedcontainer
+# ОБЛАСТЬ: audit-zone namespace
+# ДЕЙСТВИЕ: Блокирует создание privileged контейнеров
+# ============================================================
+
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sPSPPrivilegedContainer
+metadata:
+  name: psp-privileged-container
+spec:
+  # Enforcement action
+  enforcementAction: deny  # deny | dryrun | warn
+
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+      - apiGroups: ["apps"]
+        kinds: ["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"]
+      - apiGroups: ["batch"]
+        kinds: ["Job", "CronJob"]
+
+    # Применяется к следующим namespaces
+    namespaces:
+      - audit-zone
+      - finance
+      - housing
+      - sales
+      - data
+
+    # Исключения (опционально)
+    # excludedNamespaces:
+    #   - kube-system  # Системные компоненты
+
+  # Параметры (опционально)
+  parameters:
+    # Образы, освобождённые от проверки
+    exemptImages: []
+    # Пример:
+    # exemptImages:
+    #   - "calico/node:*"
+    #   - "k8s.gcr.io/kube-proxy:*"
+
+---
+# ============================================================
+# ОБЪЯСНЕНИЕ КОНФИГУРАЦИИ
+# ============================================================
+#
+# enforcementAction: deny
+#   - deny: БЛОКИРУЕТ создание ресурса
+#   - dryrun: НЕ блокирует, но логирует violation
+#   - warn: НЕ блокирует, показывает warning
+#
+# Для production используйте: deny
+# Для testing можно начать с: dryrun
+#
+# ============================================================
+# SCOPE (ОБЛАСТЬ ПРИМЕНЕНИЯ)
+# ============================================================
+#
+# kinds:
+#   - Pod: прямое создание подов
+#   - Deployment: проверка template.spec
+#   - StatefulSet: проверка template.spec
+#   - DaemonSet: проверка template.spec
+#   - ReplicaSet: проверка template.spec
+#   - Job: проверка template.spec
+#   - CronJob: проверка jobTemplate.spec
+#
+# namespaces:
+#   - audit-zone: тестовый namespace
+#   - finance: критический (PCI DSS)
+#   - housing: критический (152-ФЗ)
+#   - sales: важный (CRM данные)
+#   - data: важный (BI/аналитика)
+#
+# НЕ включён kube-system:
+#   - Системные компоненты могут требовать privileged
+#   - CNI plugins (Calico, Cilium)
+#   - CSI drivers (storage)
+#   - kube-proxy (сетевой proxy)
+#
+# ============================================================
+# ИСКЛЮЧЕНИЯ (exemptImages)
+# ============================================================
+#
+# Если в kube-system всё же нужна проверка,
+# можно освободить конкретные образы:
+#
+# exemptImages:
+#   - "calico/node:*"
+#   - "quay.io/calico/node:*"
+#   - "k8s.gcr.io/kube-proxy:*"
+#   - "registry.k8s.io/kube-proxy:*"
+#
+# Для PropDevelopment: exemptImages должен быть ПУСТЫМ!
+# Никакие приложения не должны использовать privileged.
+#
+# ============================================================
+# ТЕСТИРОВАНИЕ
+# ============================================================
+#
+# 1. Проверить, что Constraint создан:
+# $ kubectl get k8spspprivilegedcontainer
+# NAME                        ENFORCEMENT-ACTION   TOTAL-VIOLATIONS
+# psp-privileged-container    deny                 0
+#
+# 2. Описание constraint:
+# $ kubectl describe k8spspprivilegedcontainer psp-privileged-container
+#
+# Ожидаемый вывод:
+#   Status:
+#     Total Violations: 0
+#     By Pod:  # Список нарушений (если есть)
+#
+# 3. Попытка создать privileged pod:
+# $ kubectl apply -f insecure-manifests/01-privileged-pod.yaml -n audit-zone
+#
+# Ожидаемый результат:
+# Error from server (Forbidden): error when creating "01-privileged-pod.yaml":
+# admission webhook "validation.gatekeeper.sh" denied the request:
+# [psp-privileged-container] Privileged container запрещён: nginx
+#
+# 4. Создание secure pod:
+# $ kubectl apply -f secure-manifests/01-secure.yaml -n audit-zone
+# pod/secure-pod-01 created  # ✅ Успешно
+#
+# 5. Проверка violations в существующих ресурсах:
+# $ kubectl get k8spspprivilegedcontainer psp-privileged-container -o yaml
+#
+# Секция status.violations будет содержать список нарушений
+# в уже существующих ресурсах (если enforcementAction: dryrun)
+#
+# ============================================================
+# МОНИТОРИНГ
+# ============================================================
+#
+# Gatekeeper экспортирует метрики Prometheus:
+#
+# # Количество активных constraints
+# gatekeeper_constraints{enforcement_action="deny", status="active"}
+#
+# # Количество violations
+# gatekeeper_violations{enforcement_action="deny"}
+#
+# # Латентность admission webhook
+# gatekeeper_validation_request_duration_seconds
+#
+# Алерты для PropDevelopment:
+#
+# alert: GatekeeperConstraintViolation
+# expr: gatekeeper_violations{enforcement_action="deny"} > 0
+# for: 5m
+# annotations:
+#   summary: "Обнаружены попытки создания privileged контейнеров"
+#   description: "{{ $labels.constraint_name }} заблокировал {{ $value }} нарушений"
+#
+# ============================================================
+# СООТВЕТСТВИЕ ТРЕБОВАНИЯМ
+# ============================================================
+#
+# ✅ CIS Kubernetes Benchmark 5.2.1:
+#    "Minimize the admission of privileged containers"
+#
+# ✅ Задание 7 требование:
+#    "Нельзя использовать privileged: true"
+#
+# ✅ PropDevelopment audit:
+#    Защита от "Нарушен контроль данных"
+#
+# ✅ PCI DSS Requirement 2.2:
+#    "Develop configuration standards"
+#
+# ✅ 152-ФЗ Статья 19:
+#    "Технические меры защиты ПДн"
+#
+# ============================================================
+# ИНТЕГРАЦИЯ С ДРУГИМИ ЗАДАЧАМИ
+# ============================================================
+#
+# Task 4 (RBAC):
+#   - RBAC ограничивает, кто может создавать поды
+#   - Gatekeeper ограничивает, какие поды можно создавать
+#   - Двойная защита: who + what
+#
+# Task 5 (Network Policies):
+#   - Network Policies ограничивают сетевую изоляцию
+#   - Gatekeeper предотвращает hostNetwork: true
+#   - Защита от bypass Network Policies
+#
+# Task 6 (Audit):
+#   - Audit логирует все попытки создания
+#   - Gatekeeper блокирует нарушения
+#   - Полная трассировка: кто, что, когда, результат
+#
+# ============================================================
+# ПЕРЕХОД С PODSECURITY НА GATEKEEPER
+# ============================================================
+#
+# PodSecurity Admission (Task7/01-create-namespace.yaml):
+#   ✅ Встроенный в K8s 1.25+
+#   ✅ Простая настройка через labels
+#   ❌ Ограниченная кастомизация
+#   ❌ Нет exemptions по образам
+#
+# OPA Gatekeeper:
+#   ✅ Гибкие кастомные политики на Rego
+#   ✅ Exemptions по образам, namespaces
+#   ✅ Audit violations в существующих ресурсах
+#   ✅ Мониторинг через Prometheus
+#   ❌ Требует установки Gatekeeper
+#
+# Рекомендация для PropDevelopment:
+#   - Используйте ОБОИХ: PodSecurity + Gatekeeper
+#   - PodSecurity как baseline (быстрая защита)
+#   - Gatekeeper для кастомных политик
+#   - Defense in depth: два слоя защиты
+#
+# ============================================================

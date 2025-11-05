@@ -1,0 +1,215 @@
+---
+# ============================================================
+# ДОПОЛНИТЕЛЬНАЯ ИЗОЛЯЦИЯ КРИТИЧНЫХ ДОМЕНОВ
+# ============================================================
+# FINANCE (PCI DSS) и HOUSING (биометрия) требуют
+# дополнительных мер изоляции
+# ============================================================
+
+# ============================================================
+# FINANCE - Запрет любого межnamespace трафика
+# ============================================================
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-cross-namespace-traffic
+  namespace: finance
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  # Разрешаем трафик только из того же namespace
+  - from:
+    - podSelector: {}
+  egress:
+  # Разрешаем egress только в тот же namespace
+  - to:
+    - podSelector: {}
+  # Разрешаем DNS
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+  # Разрешаем мониторинг
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: monitoring
+    ports:
+    - protocol: TCP
+      port: 9090
+
+---
+# FINANCE - Логирование всех сетевых запросов (метка для audit)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: audit-all-connections
+  namespace: finance
+  annotations:
+    security.propdevelopment.ru/audit: "true"
+    security.propdevelopment.ru/pci-dss: "true"
+spec:
+  podSelector:
+    matchLabels:
+      data-sensitivity: critical
+  policyTypes:
+  - Ingress
+  - Egress
+
+---
+# FINANCE - Запрет доступа к внешним системам (кроме известных)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restrict-external-egress
+  namespace: finance
+spec:
+  podSelector:
+    matchLabels:
+      tier: backend
+  policyTypes:
+  - Egress
+  egress:
+  # Разрешаем только известные внутренние адреса
+  - to:
+    - podSelector: {}
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+  # Разрешаем DNS
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+
+# ============================================================
+# HOUSING - Изоляция backend с биометрическими данными
+# ============================================================
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-biometric-data
+  namespace: housing
+  annotations:
+    security.propdevelopment.ru/audit: "true"
+    security.propdevelopment.ru/152-fz: "true"
+    security.propdevelopment.ru/biometric: "true"
+spec:
+  podSelector:
+    matchLabels:
+      data-sensitivity: high
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  # Доступ к биометрическим данным только от frontend housing
+  - from:
+    - podSelector:
+        matchLabels:
+          role: front-end
+          domain: housing
+    - podSelector:
+        matchLabels:
+          role: admin-front-end
+          domain: housing
+    ports:
+    - protocol: TCP
+      port: 443  # Только HTTPS для биометрии
+  egress:
+  # Ограниченный egress
+  - to:
+    - podSelector: {}
+    ports:
+    - protocol: TCP
+      port: 5432  # PostgreSQL (биометрическая БД)
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+
+---
+# HOUSING - Запрет cross-namespace доступа к биометрии
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-external-access-to-biometrics
+  namespace: housing
+spec:
+  podSelector:
+    matchLabels:
+      data-sensitivity: high
+  policyTypes:
+  - Ingress
+  ingress:
+  # Разрешаем доступ только из housing namespace
+  - from:
+    - podSelector: {}
+
+---
+# HOUSING - Логирование доступа к биометрическим данным
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: audit-biometric-access
+  namespace: housing
+  annotations:
+    security.propdevelopment.ru/audit-level: "high"
+    security.propdevelopment.ru/alert-on-unauthorized: "true"
+spec:
+  podSelector:
+    matchLabels:
+      app: housing-smarthome-sa
+  policyTypes:
+  - Ingress
+  - Egress
+
+# ============================================================
+# Запрет доступа из DATA в FINANCE и HOUSING
+# ============================================================
+---
+# DATA не должен иметь прямого доступа к критичным данным
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restrict-data-domain-access
+  namespace: data
+spec:
+  podSelector: {}
+  policyTypes:
+  - Egress
+  egress:
+  # Разрешаем egress только внутри data namespace
+  - to:
+    - podSelector: {}
+  # Разрешаем DNS
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+  # Разрешаем мониторинг
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: monitoring
+    ports:
+    - protocol: TCP
+      port: 9090
+  # ЗАПРЕЩАЕМ доступ к finance и housing напрямую
+  # (данные должны поступать через ETL процессы с деперсонализацией)

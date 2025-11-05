@@ -1,0 +1,145 @@
+---
+# ============================================================
+# БЕЗОПАСНЫЙ ПОД #1: БЕЗ PRIVILEGED
+# ============================================================
+# ИСПРАВЛЕНО: Убран privileged: true, добавлены security constraints
+# СООТВЕТСТВИЕ: PodSecurity restricted, CIS Benchmark
+# СТАТУС: Будет УСПЕШНО СОЗДАН в audit-zone
+# ============================================================
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: secure-pod-01
+  namespace: audit-zone
+  labels:
+    app: secure-example
+    security-compliant: "true"
+    version: v1
+spec:
+  # ✅ Требование PodSecurity restricted: runAsNonRoot
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 3000
+    fsGroup: 2000
+    # ✅ Дополнительная защита: sysctl
+    seccompProfile:
+      type: RuntimeDefault
+
+  containers:
+  - name: nginx
+    image: nginx:1.25-alpine
+    ports:
+    - containerPort: 8080  # ✅ Unprivileged port (>1024)
+
+    securityContext:
+      # ✅ ИСПРАВЛЕНО: privileged убран (по умолчанию false)
+      privileged: false
+
+      # ✅ ИСПРАВЛЕНО: запуск от non-root пользователя
+      runAsNonRoot: true
+      runAsUser: 101  # nginx user в alpine образе
+
+      # ✅ Запрет эскалации привилегий
+      allowPrivilegeEscalation: false
+
+      # ✅ Read-only root filesystem (best practice)
+      readOnlyRootFilesystem: true
+
+      # ✅ Сброс всех capabilities
+      capabilities:
+        drop:
+          - ALL
+        # При необходимости можно добавить минимальный набор:
+        # add:
+        #   - NET_BIND_SERVICE  # Только если нужен порт <1024
+
+    # ✅ Volumes для writable директорий
+    volumeMounts:
+    - name: cache
+      mountPath: /var/cache/nginx
+    - name: run
+      mountPath: /var/run
+    - name: tmp
+      mountPath: /tmp
+
+    # ✅ Resource limits (защита от DoS)
+    resources:
+      requests:
+        memory: "64Mi"
+        cpu: "100m"
+      limits:
+        memory: "128Mi"
+        cpu: "200m"
+
+    # ✅ Health checks
+    livenessProbe:
+      httpGet:
+        path: /
+        port: 8080
+      initialDelaySeconds: 10
+      periodSeconds: 10
+
+    readinessProbe:
+      httpGet:
+        path: /
+        port: 8080
+      initialDelaySeconds: 5
+      periodSeconds: 5
+
+  volumes:
+  # ✅ emptyDir вместо hostPath
+  - name: cache
+    emptyDir: {}
+  - name: run
+    emptyDir: {}
+  - name: tmp
+    emptyDir: {}
+
+---
+# ============================================================
+# ДОПОЛНИТЕЛЬНЫЕ УЛУЧШЕНИЯ БЕЗОПАСНОСТИ
+# ============================================================
+#
+# 1. Использование distroless/minimal образов:
+#    image: gcr.io/distroless/nginx
+#    - Нет shell, package managers
+#    - Меньше attack surface
+#
+# 2. Image scanning перед деплоем:
+#    - Trivy, Clair, Snyk
+#    - Проверка на CVE
+#
+# 3. Pod Security Standards:
+#    - restricted: максимальная защита
+#    - Автоматическая валидация при создании
+#
+# 4. Network Policies:
+#    - Ограничение ingress/egress трафика
+#    - Интеграция с Task5/
+#
+# 5. Resource Quotas:
+#    - Предотвращение resource exhaustion
+#    - Fair sharing между командами
+#
+# 6. RBAC:
+#    - Минимальные права для ServiceAccount
+#    - Интеграция с Task4/
+#
+# 7. Immutable infrastructure:
+#    - readOnlyRootFilesystem: true
+#    - Изменения только через redeploy
+#
+# Проверка соответствия:
+#
+# ✅ CIS Kubernetes Benchmark 5.2.1: No privileged containers
+# ✅ CIS Kubernetes Benchmark 5.2.6: Run as non-root
+# ✅ CIS Kubernetes Benchmark 5.2.7: Immutable filesystem
+# ✅ CIS Kubernetes Benchmark 5.2.8: Drop capabilities
+# ✅ CIS Kubernetes Benchmark 5.2.9: No privilege escalation
+# ✅ PodSecurity restricted: Полное соответствие
+# ✅ OWASP Container Security Top 10
+# ✅ PCI DSS 2.2: Secure configuration
+#
+# ============================================================

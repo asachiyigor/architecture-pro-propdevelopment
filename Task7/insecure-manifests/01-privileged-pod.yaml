@@ -1,0 +1,59 @@
+---
+# ============================================================
+# НЕБЕЗОПАСНЫЙ ПОД #1: PRIVILEGED КОНТЕЙНЕР
+# ============================================================
+# ПРОБЛЕМА: privileged: true даёт полный доступ к хосту
+# РИСК: Container escape, доступ к устройствам хоста
+# СТАТУС: Будет ЗАБЛОКИРОВАН PodSecurity restricted
+# ============================================================
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: privileged-pod-insecure
+  namespace: audit-zone
+  labels:
+    app: insecure-example
+    security-violation: privileged
+spec:
+  containers:
+  - name: nginx
+    image: nginx:1.25-alpine
+    securityContext:
+      # ❌ КРИТИЧЕСКАЯ УЯЗВИМОСТЬ: privileged контейнер
+      privileged: true
+      # ❌ Запуск от root (UID 0)
+      runAsUser: 0
+    ports:
+    - containerPort: 80
+
+---
+# ============================================================
+# ОБЪЯСНЕНИЕ ПРОБЛЕМЫ
+# ============================================================
+#
+# Privileged контейнеры имеют:
+#
+# 1. Полный доступ ко всем устройствам хоста (/dev/*)
+# 2. Возможность загрузки kernel модулей
+# 3. Доступ к сети хоста без изоляции
+# 4. Возможность изменения конфигурации ядра
+# 5. Чтение данных других контейнеров
+#
+# Сценарии атаки:
+#
+# - Container Escape: выход из контейнера на хост
+# - Чтение secrets из /var/lib/kubelet/pods/
+# - Модификация бинарников на хосте
+# - Установка backdoors в ядро
+# - Lateral movement на другие ноды
+#
+# Соответствие требованиям:
+#
+# ❌ CIS Kubernetes Benchmark 5.2.1: "Do not run privileged containers"
+# ❌ PodSecurity restricted: блокирует privileged
+# ❌ PCI DSS 2.2.4: "Configure system security parameters"
+#
+# Как исправить: см. secure-manifests/01-secure.yaml
+#
+# ============================================================

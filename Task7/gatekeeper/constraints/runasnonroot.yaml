@@ -1,0 +1,425 @@
+---
+# ============================================================
+# OPA GATEKEEPER: CONSTRAINT - RUN AS NON-ROOT
+# ============================================================
+# ПРИМЕНЯЕТ: ConstraintTemplate k8spsprunasnonroot
+# ОБЛАСТЬ: audit-zone, finance, housing, sales, data namespaces
+# ДЕЙСТВИЕ: Требует runAsNonRoot: true, запрещает UID 0
+# ============================================================
+
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sPSPRunAsNonRoot
+metadata:
+  name: psp-run-as-nonroot
+spec:
+  # Enforcement action
+  enforcementAction: deny  # deny | dryrun | warn
+
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+      - apiGroups: ["apps"]
+        kinds: ["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"]
+      - apiGroups: ["batch"]
+        kinds: ["Job", "CronJob"]
+
+    # Применяется к следующим namespaces
+    namespaces:
+      - audit-zone
+      - finance
+      - housing
+      - sales
+      - data
+
+  # Параметры
+  parameters:
+    runAsUser:
+      rule: MustRunAsNonRoot
+
+      # Строгий контроль: только UID >= 1000
+      # (системные UID 1-999 запрещены)
+      ranges:
+        - min: 1000
+          max: 65535
+
+---
+# ============================================================
+# ОБЪЯСНЕНИЕ КОНФИГУРАЦИИ
+# ============================================================
+#
+# runAsUser.rule: MustRunAsNonRoot
+#   - Требует runAsNonRoot: true на pod или container level
+#   - Запрещает runAsUser: 0
+#   - Обязательная проверка (нет опции "may")
+#
+# runAsUser.ranges: [1000-65535]
+#   - Разрешены только UID >= 1000
+#   - Блокируются системные UID (1-999):
+#     * daemon (UID 1)
+#     * bin (UID 2)
+#     * sys (UID 3)
+#     * ...
+#     * nginx (UID 101)
+#     * postgres (UID 999)
+#
+# Почему UID >= 1000:
+#   - Соответствует Linux convention для user accounts
+#   - Снижает риск конфликта с system users
+#   - Best practice для multi-tenant кластеров
+#
+# Исключение: Если используете nginx:101, postgres:999,
+# можно изменить на:
+#   ranges:
+#     - min: 100
+#       max: 65535
+#
+# Но для PropDevelopment рекомендуется 1000-65535!
+#
+# ============================================================
+# ЧТО ПРОВЕРЯЕТ ЭТА ПОЛИТИКА
+# ============================================================
+#
+# Проверка #1: Pod-level runAsNonRoot
+# spec:
+#   securityContext:
+#     runAsNonRoot: true  # ✅ Обязательно!
+#
+# Проверка #2: Pod-level runAsUser != 0
+# spec:
+#   securityContext:
+#     runAsUser: 0  # ❌ Запрещено!
+#
+# Проверка #3: Container-level runAsNonRoot
+# containers:
+# - name: app
+#   securityContext:
+#     runAsNonRoot: true  # ✅ Обязательно!
+#
+# Проверка #4: Container-level runAsUser != 0
+# containers:
+# - name: app
+#   securityContext:
+#     runAsUser: 0  # ❌ Запрещено!
+#
+# Проверка #5: runAsUser в разрешённом диапазоне
+# containers:
+# - name: app
+#   securityContext:
+#     runAsUser: 999  # ❌ < 1000 запрещено!
+#     runAsUser: 1000  # ✅ OK
+#
+# Проверка #6: allowPrivilegeEscalation: false
+# containers:
+# - name: app
+#   securityContext:
+#     allowPrivilegeEscalation: false  # ✅ Обязательно!
+#
+# ============================================================
+# ПРИМЕРЫ НАРУШЕНИЙ
+# ============================================================
+#
+# НАРУШЕНИЕ #1: runAsUser: 0
+# spec:
+#   containers:
+#   - name: nginx
+#     image: nginx:1.25
+#     securityContext:
+#       runAsUser: 0  # ❌ Root!
+#
+# Error: runAsUser: 0 (root) запрещён
+#
+# НАРУШЕНИЕ #2: runAsNonRoot не установлен
+# spec:
+#   containers:
+#   - name: nginx
+#     image: nginx:1.25
+#     # securityContext отсутствует ❌
+#
+# Error: runAsNonRoot должен быть true
+#
+# НАРУШЕНИЕ #3: runAsUser вне диапазона
+# spec:
+#   containers:
+#   - name: nginx
+#     securityContext:
+#       runAsNonRoot: true
+#       runAsUser: 101  # ❌ < 1000
+#
+# Error: runAsUser: 101, что вне разрешённого диапазона
+#
+# НАРУШЕНИЕ #4: allowPrivilegeEscalation не false
+# spec:
+#   containers:
+#   - name: nginx
+#     securityContext:
+#       runAsNonRoot: true
+#       runAsUser: 1000
+#       # allowPrivilegeEscalation отсутствует ❌
+#
+# Error: allowPrivilegeEscalation должен быть false
+#
+# ============================================================
+# ПРАВИЛЬНАЯ КОНФИГУРАЦИЯ
+# ============================================================
+#
+# ✅ Минимальная secure конфигурация:
+# spec:
+#   securityContext:
+#     runAsNonRoot: true
+#     runAsUser: 1000
+#     runAsGroup: 3000
+#     fsGroup: 2000
+#
+#   containers:
+#   - name: app
+#     image: myapp:1.0
+#     securityContext:
+#       runAsNonRoot: true
+#       runAsUser: 1000
+#       allowPrivilegeEscalation: false
+#       readOnlyRootFilesystem: true
+#       capabilities:
+#         drop: ["ALL"]
+#
+# ✅ С использованием unprivileged образа:
+# spec:
+#   securityContext:
+#     runAsNonRoot: true
+#     runAsUser: 1000
+#     fsGroup: 2000
+#
+#   containers:
+#   - name: nginx
+#     # nginxinc/nginx-unprivileged по умолчанию UID 101
+#     # Но мы переопределяем на 1000 для compliance
+#     image: nginxinc/nginx-unprivileged:1.25-alpine
+#     securityContext:
+#       runAsNonRoot: true
+#       runAsUser: 1000  # Переопределение
+#       allowPrivilegeEscalation: false
+#
+#     volumeMounts:
+#     - name: cache
+#       mountPath: /var/cache/nginx
+#     - name: run
+#       mountPath: /var/run
+#
+# ============================================================
+# СОЗДАНИЕ NON-ROOT DOCKERFILE
+# ============================================================
+#
+# Если ваше приложение требует root, нужно адаптировать:
+#
+# # ❌ Root Dockerfile
+# FROM nginx:1.25
+# EXPOSE 80
+# CMD ["nginx", "-g", "daemon off;"]
+#
+# # ✅ Non-root Dockerfile
+# FROM nginx:1.25-alpine
+#
+# # Создаём non-root пользователя
+# RUN addgroup -g 1000 appgroup && \
+#     adduser -D -u 1000 -G appgroup appuser
+#
+# # Изменяем ownership
+# RUN chown -R appuser:appgroup /var/cache/nginx && \
+#     chown -R appuser:appgroup /var/run && \
+#     chown -R appuser:appgroup /etc/nginx/conf.d
+#
+# # Изменяем порт на unprivileged
+# RUN sed -i 's/listen\s*80;/listen 8080;/' /etc/nginx/conf.d/default.conf
+#
+# # Переключаемся на non-root
+# USER 1000
+#
+# EXPOSE 8080
+# CMD ["nginx", "-g", "daemon off;"]
+#
+# ============================================================
+# МИГРАЦИЯ НА NON-ROOT
+# ============================================================
+#
+# Проблема #1: Порты < 1024 требуют root
+# Решение: Используйте порты >= 1024 (8080, 8443, 8000)
+#
+# Проблема #2: Запись в системные директории
+# Решение: Используйте emptyDir volumes:
+#   volumeMounts:
+#   - name: tmp
+#     mountPath: /tmp
+#   - name: cache
+#     mountPath: /var/cache
+#   volumes:
+#   - name: tmp
+#     emptyDir: {}
+#   - name: cache
+#     emptyDir: {}
+#
+# Проблема #3: Ownership файлов в volumes
+# Решение: Используйте fsGroup:
+#   securityContext:
+#     fsGroup: 2000
+#   # Все файлы в volumes будут owned by GID 2000
+#
+# Проблема #4: initContainer для setup
+# Решение: НЕ используйте root даже в initContainer!
+#   Используйте fsGroup или pre-configure образ
+#
+# ============================================================
+# ТЕСТИРОВАНИЕ
+# ============================================================
+#
+# 1. Проверить, что Constraint создан:
+# $ kubectl get k8spsprunasnonroot
+# NAME                  ENFORCEMENT-ACTION   TOTAL-VIOLATIONS
+# psp-run-as-nonroot    deny                 0
+#
+# 2. Попытка создать root pod:
+# $ kubectl apply -f insecure-manifests/03-root-user-pod.yaml -n audit-zone
+#
+# Ожидаемый результат:
+# Error from server (Forbidden): admission webhook denied the request:
+# [psp-run-as-nonroot] runAsUser: 0 (root) запрещён
+#
+# 3. Создание secure pod:
+# $ kubectl apply -f secure-manifests/03-secure.yaml -n audit-zone
+# pod/secure-pod-03 created  # ✅ Успешно
+#
+# 4. Проверка runtime user:
+# $ kubectl exec secure-pod-03 -n audit-zone -- id
+# uid=1000 gid=3000 groups=3000,2000
+#
+# 5. Проверка процессов:
+# $ kubectl exec secure-pod-03 -n audit-zone -- ps aux
+# USER       PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND
+# 1000         1  0.0  0.1  10640  5432 ?        Ss   12:00   0:00 nginx
+#
+# ✅ UID 1000 (не root!)
+#
+# ============================================================
+# СООТВЕТСТВИЕ СТАНДАРТАМ
+# ============================================================
+#
+# ✅ CIS Kubernetes Benchmark 5.2.6:
+#    "Minimize admission of root containers"
+#
+# ✅ Задание 7 требование:
+#    "Только runAsNonRoot: true"
+#
+# ✅ PodSecurity restricted level:
+#    Требует runAsNonRoot: true
+#
+# ✅ OWASP Container Security:
+#    "Run as non-root user"
+#
+# ✅ PCI DSS Requirement 2.2.4:
+#    "Limit administrative capabilities"
+#
+# ✅ 152-ФЗ Статья 19:
+#    "Принцип минимальных привилегий"
+#
+# ============================================================
+# PROPDEVELOPMENT UID RANGES
+# ============================================================
+#
+# Рекомендуемые UID ranges для каждого domain:
+#
+# Finance domain: 2000-2999
+#   - payment-api: 2000
+#   - banking-integration: 2001
+#   - fraud-detection: 2002
+#   - transaction-processor: 2003
+#
+# Housing domain: 3000-3999
+#   - biometric-api: 3000
+#   - face-recognition: 3001
+#   - access-control: 3002
+#   - iot-gateway: 3003
+#
+# Sales domain: 4000-4999
+#   - customer-api: 4000
+#   - crm-sync: 4001
+#   - lead-management: 4002
+#   - analytics: 4003
+#
+# Data domain: 5000-5999
+#   - bi-engine: 5000
+#   - etl-jobs: 5001
+#   - reporting: 5002
+#   - data-warehouse: 5003
+#
+# Такое разделение помогает:
+# - Быстро идентифицировать, какой domain
+# - Упрощает audit log analysis
+# - Предотвращает UID конфликты
+#
+# ============================================================
+# МОНИТОРИНГ И АЛЕРТЫ
+# ============================================================
+#
+# Alert: RootContainerAttempt
+# expr: |
+#   increase(gatekeeper_validation_request_count{
+#     constraint_name="psp-run-as-nonroot",
+#     admission_status="deny"
+#   }[5m]) > 0
+# for: 1m
+# labels:
+#   severity: high
+#   domain: security
+#   compliance: "pci-dss,cis,152-fz"
+# annotations:
+#   summary: "Попытка запуска root контейнера"
+#   description: |
+#     Namespace: {{ $labels.namespace }}
+#     User: {{ $labels.username }}
+#     Действие: Попытка создать pod с runAsUser: 0
+#   remediation: |
+#     1. Проверить, кто пытался создать pod (audit log)
+#     2. Связаться с пользователем для выяснения причины
+#     3. Провести обучение по non-root best practices
+#     4. Если злонамеренная активность - incident response
+#
+# ============================================================
+# ИНТЕГРАЦИЯ С ДРУГИМИ ЗАДАЧАМИ
+# ============================================================
+#
+# Task 1 (Data Classification):
+#   - Secret data требует non-root (минимальные привилегии)
+#   - Confidential data требует non-root
+#
+# Task 4 (RBAC):
+#   - RBAC ограничивает, кто может создавать поды
+#   - Gatekeeper ограничивает, как поды настроены
+#   - Defense in depth
+#
+# Task 5 (Network Policies):
+#   - Network Policies + non-root = полная изоляция
+#   - Root + hostNetwork может bypass Network Policies
+#
+# Task 6 (Audit):
+#   - Audit log записывает попытки создания root podов
+#   - Gatekeeper блокирует их
+#   - Полная трассировка для compliance
+#
+# ============================================================
+# ПЕРЕХОД С BASELINE НА RESTRICTED
+# ============================================================
+#
+# PodSecurity baseline level:
+#   ✅ Разрешает root containers
+#   ❌ Не соответствует требованиям
+#
+# PodSecurity restricted level:
+#   ✅ Требует runAsNonRoot: true
+#   ✅ Запрещает allowPrivilegeEscalation
+#   ✅ Соответствует всем требованиям
+#
+# Для PropDevelopment:
+#   - Все namespaces должны быть restricted
+#   - PodSecurity + Gatekeeper = двойная защита
+#   - Нет исключений!
+#
+# ============================================================

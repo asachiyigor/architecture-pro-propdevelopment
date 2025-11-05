@@ -1,0 +1,121 @@
+---
+# ============================================================
+# НЕБЕЗОПАСНЫЙ ПОД #3: ЗАПУСК ОТ ROOT (UID 0)
+# ============================================================
+# ПРОБЛЕМА: Контейнер запускается от пользователя root (UID 0)
+# РИСК: Эскалация привилегий, больше урона при компрометации
+# СТАТУС: Будет ЗАБЛОКИРОВАН PodSecurity restricted
+# ============================================================
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: root-user-pod-insecure
+  namespace: audit-zone
+  labels:
+    app: insecure-example
+    security-violation: root-user
+spec:
+  containers:
+  - name: nginx
+    image: nginx:1.25
+    ports:
+    - containerPort: 80
+    securityContext:
+      # ❌ УЯЗВИМОСТЬ: Запуск от root (UID 0)
+      runAsUser: 0
+      runAsGroup: 0
+      # ❌ УЯЗВИМОСТЬ: Разрешена эскалация привилегий
+      allowPrivilegeEscalation: true
+      # ❌ УЯЗВИМОСТЬ: Файловая система доступна на запись
+      readOnlyRootFilesystem: false
+      # ❌ УЯЗВИМОСТЬ: Не сброшены capabilities
+      # По умолчанию контейнер имеет некоторые capabilities
+    volumeMounts:
+    - name: cache
+      mountPath: /var/cache/nginx
+    - name: run
+      mountPath: /var/run
+  volumes:
+  - name: cache
+    emptyDir: {}
+  - name: run
+    emptyDir: {}
+
+  # ❌ УЯЗВИМОСТЬ: runAsNonRoot не установлен в true
+  # securityContext:
+  #   runAsNonRoot: true  # Должно быть включено!
+
+---
+# ============================================================
+# ОБЪЯСНЕНИЕ ПРОБЛЕМЫ
+# ============================================================
+#
+# Запуск контейнера от root (UID 0) создаёт риски:
+#
+# 1. Больше damage при компрометации:
+#    - Полный доступ к файлам в контейнере
+#    - Возможность изменения любых файлов
+#    - Установка backdoors
+#
+# 2. Эскалация привилегий:
+#    - Использование kernel уязвимостей
+#    - Escape через /proc, /sys
+#    - Использование capabilities для escape
+#
+# 3. Сложнее обнаружение атаки:
+#    - Root процессы выглядят легитимно
+#    - Больше возможностей для hiding
+#
+# 4. Нарушение принципа минимальных привилегий:
+#    - Приложению редко нужны root права
+#    - Nginx может работать от nginx:nginx (UID 101)
+#
+# Capabilities по умолчанию для root:
+#
+# Docker по умолчанию даёт контейнеру capabilities:
+# - CHOWN, DAC_OVERRIDE, FOWNER, FSETID
+# - KILL, SETGID, SETUID, SETPCAP
+# - NET_BIND_SERVICE, NET_RAW
+# - SYS_CHROOT, MKNOD, AUDIT_WRITE, SETFCAP
+#
+# Эти capabilities могут быть использованы для container escape!
+#
+# Известные CVE:
+#
+# - CVE-2019-5736 (runc): root контейнер может перезаписать runc binary
+# - CVE-2022-0492 (cgroups): эскалация через cgroups release_agent
+# - CVE-2021-22555 (netfilter): kernel exploit через NET_RAW capability
+#
+# Соответствие требованиям:
+#
+# ❌ CIS Kubernetes Benchmark 5.2.6: "Minimize admission of root containers"
+# ❌ PodSecurity restricted: требует runAsNonRoot: true
+# ❌ OWASP Container Security: "Run as non-root user"
+#
+# PropDevelopment контекст:
+#
+# - Finance: компрометация может привести к утечке платёжных данных
+# - Housing: доступ к биометрическим данным собственников
+# - Sales: доступ к CRM данным клиентов
+#
+# Best Practices:
+#
+# 1. Создать non-root пользователя в Dockerfile:
+#    USER 1000:1000
+#
+# 2. Использовать runAsNonRoot: true в securityContext
+#
+# 3. Сбросить все capabilities:
+#    capabilities:
+#      drop: ["ALL"]
+#
+# 4. Запретить эскалацию:
+#    allowPrivilegeEscalation: false
+#
+# 5. Read-only root filesystem:
+#    readOnlyRootFilesystem: true
+#
+# Как исправить: см. secure-manifests/03-secure.yaml
+#
+# ============================================================

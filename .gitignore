@@ -17,3 +17,8 @@ out/
 
 # Logs
 *.log
+
+# Temporary files
+*~
+*.tmp
+*.temp

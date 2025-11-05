@@ -1,0 +1,225 @@
+---
+# ============================================================
+# БЕЗОПАСНЫЙ ПОД #3: NON-ROOT ПОЛЬЗОВАТЕЛЬ
+# ============================================================
+# ИСПРАВЛЕНО: Запуск от non-root с минимальными привилегиями
+# СООТВЕТСТВИЕ: PodSecurity restricted, CIS Benchmark
+# СТАТУС: Будет УСПЕШНО СОЗДАН в audit-zone
+# ============================================================
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: secure-pod-03
+  namespace: audit-zone
+  labels:
+    app: secure-example
+    security-compliant: "true"
+    version: v1
+spec:
+  # ✅ Pod-level security context
+  securityContext:
+    # ✅ ИСПРАВЛЕНО: Требование запуска от non-root
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 3000
+    fsGroup: 2000
+
+    # ✅ Seccomp profile (фильтрация syscalls)
+    seccompProfile:
+      type: RuntimeDefault
+
+    # ✅ SELinux (если поддерживается)
+    # seLinuxOptions:
+    #   level: "s0:c123,c456"
+
+  containers:
+  - name: nginx
+    # ✅ Используем образ с non-root по умолчанию
+    image: nginxinc/nginx-unprivileged:1.25-alpine
+    ports:
+    - containerPort: 8080  # ✅ Unprivileged port
+
+    securityContext:
+      # ✅ ИСПРАВЛЕНО: Обязательный non-root
+      runAsNonRoot: true
+      runAsUser: 101  # nginx user
+
+      # ✅ ИСПРАВЛЕНО: Запрет эскалации
+      allowPrivilegeEscalation: false
+
+      # ✅ ИСПРАВЛЕНО: Read-only filesystem
+      readOnlyRootFilesystem: true
+
+      # ✅ ИСПРАВЛЕНО: Сброс всех capabilities
+      capabilities:
+        drop:
+          - ALL
+        # Не добавляем никаких capabilities
+        # Nginx работает без них на порту 8080
+
+    volumeMounts:
+    # ✅ Writable volumes для nginx
+    - name: cache
+      mountPath: /var/cache/nginx
+    - name: run
+      mountPath: /var/run
+    - name: tmp
+      mountPath: /tmp
+
+    # ✅ Resource limits
+    resources:
+      requests:
+        memory: "64Mi"
+        cpu: "100m"
+      limits:
+        memory: "128Mi"
+        cpu: "200m"
+
+    # ✅ Liveness probe
+    livenessProbe:
+      httpGet:
+        path: /
+        port: 8080
+      initialDelaySeconds: 10
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+
+    # ✅ Readiness probe
+    readinessProbe:
+      httpGet:
+        path: /
+        port: 8080
+      initialDelaySeconds: 5
+      periodSeconds: 5
+      timeoutSeconds: 3
+      failureThreshold: 3
+
+    # ✅ Startup probe (для медленного старта)
+    startupProbe:
+      httpGet:
+        path: /
+        port: 8080
+      initialDelaySeconds: 0
+      periodSeconds: 5
+      timeoutSeconds: 3
+      failureThreshold: 30  # 30 * 5 = 150 секунд на старт
+
+  volumes:
+  # ✅ emptyDir для writable директорий
+  - name: cache
+    emptyDir: {}
+  - name: run
+    emptyDir: {}
+  - name: tmp
+    emptyDir: {}
+
+  # ✅ Restart policy
+  restartPolicy: Always
+
+  # ✅ DNS policy
+  dnsPolicy: ClusterFirst
+
+  # ✅ Scheduling constraints
+  # affinity:
+  #   podAntiAffinity:
+  #     preferredDuringSchedulingIgnoredDuringExecution:
+  #     - weight: 100
+  #       podAffinityTerm:
+  #         labelSelector:
+  #           matchExpressions:
+  #           - key: app
+  #             operator: In
+  #             values:
+  #             - secure-example
+  #         topologyKey: kubernetes.io/hostname
+
+---
+# ============================================================
+# DOCKERFILE ДЛЯ NON-ROOT NGINX (пример)
+# ============================================================
+#
+# FROM nginx:1.25-alpine
+#
+# # Создаём non-root пользователя
+# RUN addgroup -g 1000 appgroup && \
+#     adduser -D -u 1000 -G appgroup appuser
+#
+# # Изменяем владельца файлов
+# RUN chown -R appuser:appgroup /var/cache/nginx && \
+#     chown -R appuser:appgroup /var/log/nginx && \
+#     chown -R appuser:appgroup /etc/nginx/conf.d
+#
+# # Изменяем nginx.conf для unprivileged port
+# RUN sed -i 's/listen\s*80;/listen 8080;/' /etc/nginx/conf.d/default.conf
+#
+# # Переключаемся на non-root
+# USER 1000
+#
+# EXPOSE 8080
+#
+# CMD ["nginx", "-g", "daemon off;"]
+#
+# ============================================================
+#
+# Best Practices для non-root контейнеров:
+#
+# 1. UID > 1000 (не системный пользователь)
+# 2. Не использовать UID 0
+# 3. Фиксированный UID (не random)
+# 4. Соответствие UID в образе и Pod spec
+# 5. fsGroup для доступа к volumes
+#
+# Проблемы при миграции на non-root:
+#
+# 1. Порты < 1024 требуют root:
+#    Решение: Используйте порты > 1024 (8080, 8443)
+#
+# 2. Запись в системные директории:
+#    Решение: Используйте emptyDir volumes
+#
+# 3. Изменение ownership файлов:
+#    Решение: initContainer с root или fsGroup
+#
+# 4. Системные вызовы требующие capabilities:
+#    Решение: Используйте unprivileged альтернативы
+#
+# initContainer пример (если нужен):
+#
+# initContainers:
+# - name: volume-permissions
+#   image: busybox:1.36
+#   command: ['sh', '-c', 'chown -R 1000:3000 /data']
+#   volumeMounts:
+#   - name: data
+#     mountPath: /data
+#   securityContext:
+#     runAsUser: 0  # Только для initContainer!
+#
+# Проверка non-root в runtime:
+#
+# $ kubectl exec secure-pod-03 -- id
+# uid=101(nginx) gid=101(nginx) groups=101(nginx)
+#
+# $ kubectl exec secure-pod-03 -- ps aux
+# USER       PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND
+# nginx        1  0.0  0.1  10640  5432 ?        Ss   12:00   0:00 nginx
+#
+# Соответствие требованиям:
+#
+# ✅ CIS Kubernetes Benchmark 5.2.6: Run as non-root
+# ✅ PodSecurity restricted: runAsNonRoot: true обязателен
+# ✅ OWASP Container Security: Non-root user
+# ✅ PCI DSS 2.2.4: Limit administrative capabilities
+# ✅ 152-ФЗ: Принцип минимальных привилегий
+#
+# PropDevelopment контекст:
+#
+# - Все микросервисы должны работать от non-root
+# - Finance: особо критично (PCI DSS)
+# - Housing: защита биометрических данных
+# - Sales: защита CRM данных
+# - Data: защита BI/аналитики
+#
+# ============================================================

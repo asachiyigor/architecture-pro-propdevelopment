@@ -1,0 +1,351 @@
+---
+# ============================================================
+# OPA GATEKEEPER: CONSTRAINT - HOSTPATH VOLUMES
+# ============================================================
+# ПРИМЕНЯЕТ: ConstraintTemplate k8spsphostfilesystem
+# ОБЛАСТЬ: audit-zone, finance, housing, sales, data namespaces
+# ДЕЙСТВИЕ: Блокирует hostPath, hostIPC, hostPID, hostNetwork
+# ============================================================
+
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sPSPHostFilesystem
+metadata:
+  name: psp-host-filesystem
+spec:
+  # Enforcement action
+  enforcementAction: deny  # deny | dryrun | warn
+
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+      - apiGroups: ["apps"]
+        kinds: ["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"]
+      - apiGroups: ["batch"]
+        kinds: ["Job", "CronJob"]
+
+    # Применяется к следующим namespaces
+    namespaces:
+      - audit-zone
+      - finance
+      - housing
+      - sales
+      - data
+
+  # Параметры
+  parameters:
+    # ❌ НЕТ разрешённых hostPath для приложений!
+    allowedHostPaths: []
+
+    # Пример для kube-system (если бы применяли туда):
+    # allowedHostPaths:
+    #   - pathPrefix: "/var/lib/kubelet/plugins"
+    #     readOnly: false  # Для CSI drivers
+    #   - pathPrefix: "/var/log"
+    #     readOnly: true   # Для Fluentd
+    #   - pathPrefix: "/sys"
+    #     readOnly: true   # Для node-exporter
+    #   - pathPrefix: "/run/xtables.lock"
+    #     readOnly: false  # Для kube-proxy (iptables)
+
+---
+# ============================================================
+# ОБЪЯСНЕНИЕ КОНФИГУРАЦИИ
+# ============================================================
+#
+# allowedHostPaths: []
+#   - ПУСТОЙ массив = ВСЕ hostPath запрещены
+#   - Для приложений PropDevelopment это ТРЕБОВАНИЕ!
+#   - Нет исключений для finance, housing, sales, data
+#
+# Что блокирует эта политика:
+#
+# 1. hostPath volumes (любые пути):
+#    volumes:
+#    - name: host-data
+#      hostPath:
+#        path: /data
+#
+# 2. hostIPC: true
+#    spec:
+#      hostIPC: true
+#
+# 3. hostPID: true
+#    spec:
+#      hostPID: true
+#
+# 4. hostNetwork: true
+#    spec:
+#      hostNetwork: true
+#
+# ============================================================
+# РИСКИ, КОТОРЫЕ ПРЕДОТВРАЩАЕМ
+# ============================================================
+#
+# РИСК #1: Чтение secrets других подов
+# hostPath:
+#   path: /var/lib/kubelet/pods
+#
+# Атакующий может найти:
+# /var/lib/kubelet/pods/*/volumes/kubernetes.io~secret/*/token
+# /var/lib/kubelet/pods/*/volumes/kubernetes.io~secret/*/ca.crt
+#
+# Результат: Полный доступ к ServiceAccount tokens!
+#
+# РИСК #2: Чтение конфигурации Kubernetes
+# hostPath:
+#   path: /etc/kubernetes
+#
+# Атакующий получает:
+# - admin.conf (cluster admin credentials!)
+# - controller-manager.conf
+# - scheduler.conf
+# - PKI certificates (/etc/kubernetes/pki)
+#
+# РИСК #3: Модификация системных бинарников
+# hostPath:
+#   path: /usr/bin
+#   readOnly: false
+#
+# Атакующий может:
+# - Заменить kubectl, docker, containerd
+# - Установить backdoors
+# - Persistence после перезагрузки
+#
+# РИСК #4: Чтение логов всех контейнеров
+# hostPath:
+#   path: /var/log
+#
+# Логи могут содержать:
+# - Credentials в stdout
+# - API tokens
+# - Customer data
+# - Business logic
+#
+# РИСК #5: Docker socket escape
+# hostPath:
+#   path: /var/run/docker.sock
+#
+# С доступом к docker.sock:
+# - Создание privileged контейнеров
+# - Монтирование любых hostPath
+# - Полный root на хосте
+#
+# ============================================================
+# РЕАЛЬНЫЕ ИНЦИДЕНТЫ
+# ============================================================
+#
+# Incident #1: PropDevelopment "Клиенты видят данные других"
+# Возможная причина:
+#   volumes:
+#   - name: shared-data
+#     hostPath:
+#       path: /mnt/shared
+#
+# Все поды на одной ноде видели shared storage!
+#
+# Incident #2: Capital One breach (2019)
+# SSRF + metadata service + IAM role credentials
+# Если бы использовался hostPath к /run, ущерб был бы больше.
+#
+# Incident #3: Tesla Kubernetes hijacking (2018)
+# Неавторизованный dashboard -> запуск podов -> crypto mining
+# Если бы имели hostPath к /, могли украсть больше данных.
+#
+# ============================================================
+# АЛЬТЕРНАТИВЫ HOSTPATH
+# ============================================================
+#
+# ❌ hostPath -> ✅ PersistentVolumeClaim
+# volumes:
+# - name: data
+#   persistentVolumeClaim:
+#     claimName: app-data-pvc
+#
+# Преимущества PVC:
+# - Изоляция между подами
+# - Резервное копирование (Velero)
+# - Snapshots
+# - Access modes control
+# - Storage classes (SSD, HDD)
+#
+# ❌ hostPath config -> ✅ ConfigMap
+# volumes:
+# - name: config
+#   configMap:
+#     name: app-config
+#
+# Преимущества ConfigMap:
+# - Version control через Git
+# - RBAC контроль доступа
+# - Automatic updates (с subPath)
+# - Read-only по умолчанию
+#
+# ❌ hostPath secrets -> ✅ Secret
+# volumes:
+# - name: secrets
+#   secret:
+#     secretName: app-secrets
+#
+# Преимущества Secret:
+# - Шифрование at-rest (если включено)
+# - RBAC контроль
+# - Rotation через External Secrets Operator
+# - Integration с Vault, AWS Secrets Manager
+#
+# ❌ hostPath temp -> ✅ emptyDir
+# volumes:
+# - name: tmp
+#   emptyDir:
+#     medium: Memory  # Опционально: в RAM
+#     sizeLimit: 1Gi
+#
+# Преимущества emptyDir:
+# - Автоматическая очистка
+# - Изоляция от хоста
+# - Memory-backed для высокой скорости
+#
+# ============================================================
+# ТЕСТИРОВАНИЕ
+# ============================================================
+#
+# 1. Проверить, что Constraint создан:
+# $ kubectl get k8spsphostfilesystem
+# NAME                   ENFORCEMENT-ACTION   TOTAL-VIOLATIONS
+# psp-host-filesystem    deny                 0
+#
+# 2. Попытка создать pod с hostPath:
+# $ kubectl apply -f insecure-manifests/02-hostpath-pod.yaml -n audit-zone
+#
+# Ожидаемый результат:
+# Error from server (Forbidden): error when creating "02-hostpath-pod.yaml":
+# admission webhook "validation.gatekeeper.sh" denied the request:
+# [psp-host-filesystem] hostPath volume запрещён: host-root (path: /)
+#
+# 3. Попытка создать pod с hostNetwork:
+# apiVersion: v1
+# kind: Pod
+# metadata:
+#   name: test-hostnetwork
+# spec:
+#   hostNetwork: true  # ❌
+#   containers:
+#   - name: nginx
+#     image: nginx
+#
+# $ kubectl apply -f test-hostnetwork.yaml -n audit-zone
+# Error: Использование host namespaces (hostIPC/hostPID/hostNetwork) запрещено
+#
+# 4. Создание secure pod:
+# $ kubectl apply -f secure-manifests/02-secure.yaml -n audit-zone
+# persistentvolumeclaim/secure-storage-pvc created
+# pod/secure-pod-02 created  # ✅ Успешно
+#
+# 5. Аудит существующих ресурсов:
+# $ kubectl get k8spsphostfilesystem psp-host-filesystem -o yaml
+#
+# Секция status.violations покажет существующие нарушения
+#
+# ============================================================
+# ИСКЛЮЧЕНИЯ ДЛЯ KUBE-SYSTEM
+# ============================================================
+#
+# Если нужно применить политику к kube-system,
+# создайте отдельный Constraint с allowedHostPaths:
+#
+# apiVersion: constraints.gatekeeper.sh/v1beta1
+# kind: K8sPSPHostFilesystem
+# metadata:
+#   name: psp-host-filesystem-kube-system
+# spec:
+#   enforcementAction: warn  # Только warning
+#   match:
+#     namespaces:
+#       - kube-system
+#   parameters:
+#     allowedHostPaths:
+#       - pathPrefix: "/var/lib/kubelet/plugins"
+#         readOnly: false
+#       - pathPrefix: "/var/log"
+#         readOnly: true
+#       - pathPrefix: "/sys"
+#         readOnly: true
+#       - pathPrefix: "/run/xtables.lock"
+#         readOnly: false
+#
+# Но для PropDevelopment приложений: НЕТ ИСКЛЮЧЕНИЙ!
+#
+# ============================================================
+# СООТВЕТСТВИЕ ТРЕБОВАНИЯМ
+# ============================================================
+#
+# ✅ CIS Kubernetes Benchmark 5.2.4:
+#    "Minimize the admission of containers with hostPath volumes"
+#
+# ✅ Задание 7 требование:
+#    "hostPath запрещён"
+#
+# ✅ PropDevelopment audit:
+#    Защита от "Нарушен контроль данных"
+#    Предотвращение "Клиенты видят данные других"
+#
+# ✅ PCI DSS Requirement 3.4:
+#    "Render cardholder data unreadable" - изоляция
+#
+# ✅ 152-ФЗ Статья 19:
+#    Изоляция персональных данных
+#
+# ============================================================
+# МОНИТОРИНГ И АЛЕРТЫ
+# ============================================================
+#
+# Prometheus metrics:
+# gatekeeper_violations{
+#   constraint_name="psp-host-filesystem",
+#   enforcement_action="deny"
+# }
+#
+# Alert rule:
+# alert: HostPathViolationAttempt
+# expr: |
+#   increase(gatekeeper_validation_request_count{
+#     constraint_name="psp-host-filesystem",
+#     admission_status="deny"
+#   }[5m]) > 0
+# for: 1m
+# labels:
+#   severity: critical
+#   domain: security
+# annotations:
+#   summary: "Попытка использования hostPath volumes"
+#   description: "{{ $labels.namespace }} пытался создать pod с hostPath"
+#   runbook: "https://wiki.propdevelopment.com/security/hostpath-violation"
+#
+# ============================================================
+# ИНТЕГРАЦИЯ С AUDIT LOG (TASK 6)
+# ============================================================
+#
+# Audit log будет содержать:
+# {
+#   "verb": "create",
+#   "objectRef": {
+#     "resource": "pods",
+#     "namespace": "audit-zone",
+#     "name": "hostpath-pod-insecure"
+#   },
+#   "responseStatus": {
+#     "code": 403,
+#     "message": "hostPath volume запрещён: host-root (path: /)"
+#   },
+#   "user": {
+#     "username": "developer@propdevelopment.com"
+#   }
+# }
+#
+# Это позволяет:
+# - Идентифицировать, кто пытался использовать hostPath
+# - Провести расследование (случайность или атака?)
+# - Обучение команды (если случайность)
+# - Incident response (если атака)
+#
+# ============================================================
