@@ -1,0 +1,85 @@
+---
+# ============================================================
+# НЕБЕЗОПАСНЫЙ ПОД #2: HOSTPATH VOLUME
+# ============================================================
+# ПРОБЛЕМА: Монтирование файловой системы хоста в контейнер
+# РИСК: Чтение/запись любых файлов на хосте
+# СТАТУС: Будет ЗАБЛОКИРОВАН PodSecurity restricted
+# ============================================================
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hostpath-pod-insecure
+  namespace: audit-zone
+  labels:
+    app: insecure-example
+    security-violation: hostpath
+spec:
+  containers:
+  - name: alpine
+    image: alpine:3.18
+    command: ["sleep", "3600"]
+    volumeMounts:
+    # ❌ КРИТИЧЕСКАЯ УЯЗВИМОСТЬ: монтирование корня хоста
+    - name: host-root
+      mountPath: /host
+      readOnly: false  # ❌ Доступ на запись!
+    securityContext:
+      # ❌ Запуск от root
+      runAsUser: 0
+  volumes:
+  # ❌ КРИТИЧЕСКАЯ УЯЗВИМОСТЬ: hostPath для корня файловой системы
+  - name: host-root
+    hostPath:
+      path: /
+      type: Directory
+
+---
+# ============================================================
+# ОБЪЯСНЕНИЕ ПРОБЛЕМЫ
+# ============================================================
+#
+# hostPath volume даёт контейнеру доступ к файлам хоста:
+#
+# 1. Чтение secrets других подов:
+#    /var/lib/kubelet/pods/*/volumes/kubernetes.io~secret/
+#
+# 2. Чтение конфигурации кластера:
+#    /etc/kubernetes/
+#    /var/lib/kubelet/kubeconfig
+#
+# 3. Модификация системных бинарников:
+#    /usr/bin/, /usr/sbin/
+#    Установка backdoors
+#
+# 4. Чтение логов всех контейнеров:
+#    /var/log/pods/
+#
+# 5. Доступ к docker socket:
+#    /var/run/docker.sock (если смонтирован)
+#    Полный контроль над всеми контейнерами
+#
+# Реальный пример атаки:
+#
+# $ kubectl exec -it hostpath-pod-insecure -- sh
+# # cd /host/var/lib/kubelet/pods
+# # find . -name "token"
+# # cat <path-to-token>
+# # Теперь у атакующего есть ServiceAccount token!
+#
+# Соответствие требованиям:
+#
+# ❌ CIS Kubernetes Benchmark 5.2.4: "Minimize admission of hostPath volumes"
+# ❌ PodSecurity restricted: блокирует hostPath
+# ❌ 152-ФЗ: Риск утечки персональных данных
+#
+# PropDevelopment контекст:
+#
+# - Finance namespace: доступ к платёжным данным (PCI DSS нарушение)
+# - Housing namespace: доступ к биометрии (152-ФЗ нарушение)
+# - Sales namespace: доступ к CRM данным клиентов
+#
+# Как исправить: см. secure-manifests/02-secure.yaml
+#
+# ============================================================

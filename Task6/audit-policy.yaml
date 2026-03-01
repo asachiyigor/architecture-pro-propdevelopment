@@ -1,0 +1,221 @@
+---
+# ============================================================
+# KUBERNETES AUDIT POLICY ДЛЯ PROPДEVELOPMENT
+# ============================================================
+# Политика аудита для отслеживания критичных событий
+# безопасности в Kubernetes кластере
+# ============================================================
+
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages:
+  - "RequestReceived"  # Не логируем начальную стадию
+
+rules:
+  # ============================================================
+  # УРОВЕНЬ 1: КРИТИЧНЫЕ ОПЕРАЦИИ (RequestResponse)
+  # Полное логирование запроса и ответа
+  # ============================================================
+
+  # 1. Доступ к Secrets (КРИТИЧНО для 152-ФЗ и PCI DSS)
+  - level: RequestResponse
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+    resources:
+      - group: ""
+        resources: ["secrets"]
+    namespaces: ["finance", "housing", "sales", "data"]
+    omitStages:
+      - "RequestReceived"
+
+  # 2. RBAC изменения (роли, роль-биндинги)
+  - level: RequestResponse
+    verbs: ["create", "update", "patch", "delete", "bind", "escalate"]
+    resources:
+      - group: "rbac.authorization.k8s.io"
+        resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
+    omitStages:
+      - "RequestReceived"
+
+  # 3. Создание ServiceAccounts (потенциальная эскалация привилегий)
+  - level: RequestResponse
+    verbs: ["create", "update", "patch", "delete"]
+    resources:
+      - group: ""
+        resources: ["serviceaccounts"]
+    omitStages:
+      - "RequestReceived"
+
+  # 4. Privileged pods (потенциальный container escape)
+  - level: RequestResponse
+    verbs: ["create", "update", "patch"]
+    resources:
+      - group: ""
+        resources: ["pods"]
+    omitStages:
+      - "RequestReceived"
+
+  # 5. kubectl exec в поды (потенциальный lateral movement)
+  - level: RequestResponse
+    verbs: ["create"]
+    resources:
+      - group: ""
+        resources: ["pods/exec", "pods/attach", "pods/portforward"]
+    omitStages:
+      - "RequestReceived"
+
+  # 6. Network Policies (изменение сетевой изоляции)
+  - level: RequestResponse
+    verbs: ["create", "update", "patch", "delete"]
+    resources:
+      - group: "networking.k8s.io"
+        resources: ["networkpolicies"]
+    omitStages:
+      - "RequestReceived"
+
+  # 7. ConfigMaps в критичных namespace
+  - level: RequestResponse
+    verbs: ["create", "update", "patch", "delete"]
+    resources:
+      - group: ""
+        resources: ["configmaps"]
+    namespaces: ["kube-system", "kube-public"]
+    omitStages:
+      - "RequestReceived"
+
+  # 8. Admission webhooks (потенциальная компрометация)
+  - level: RequestResponse
+    verbs: ["create", "update", "patch", "delete"]
+    resources:
+      - group: "admissionregistration.k8s.io"
+        resources: ["validatingwebhookconfigurations", "mutatingwebhookconfigurations"]
+    omitStages:
+      - "RequestReceived"
+
+  # 9. Namespace создание/удаление
+  - level: RequestResponse
+    verbs: ["create", "delete"]
+    resources:
+      - group: ""
+        resources: ["namespaces"]
+    omitStages:
+      - "RequestReceived"
+
+  # 10. PersistentVolumes (доступ к данным)
+  - level: RequestResponse
+    verbs: ["create", "update", "patch", "delete"]
+    resources:
+      - group: ""
+        resources: ["persistentvolumes", "persistentvolumeclaims"]
+    omitStages:
+      - "RequestReceived"
+
+  # ============================================================
+  # УРОВЕНЬ 2: ВАЖНЫЕ ОПЕРАЦИИ (Request)
+  # Логирование только запроса (без ответа для экономии места)
+  # ============================================================
+
+  # 11. Изменения Deployments, StatefulSets, DaemonSets
+  - level: Request
+    verbs: ["create", "update", "patch", "delete"]
+    resources:
+      - group: "apps"
+        resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    omitStages:
+      - "RequestReceived"
+
+  # 12. Изменения Services
+  - level: Request
+    verbs: ["create", "update", "patch", "delete"]
+    resources:
+      - group: ""
+        resources: ["services"]
+    omitStages:
+      - "RequestReceived"
+
+  # 13. Ingress изменения
+  - level: Request
+    verbs: ["create", "update", "patch", "delete"]
+    resources:
+      - group: "networking.k8s.io"
+        resources: ["ingresses"]
+    omitStages:
+      - "RequestReceived"
+
+  # 14. Jobs и CronJobs (потенциально вредоносные задачи)
+  - level: Request
+    verbs: ["create", "update", "patch", "delete"]
+    resources:
+      - group: "batch"
+        resources: ["jobs", "cronjobs"]
+    omitStages:
+      - "RequestReceived"
+
+  # ============================================================
+  # УРОВЕНЬ 3: METADATA (только метаданные)
+  # Для операций чтения и остальных ресурсов
+  # ============================================================
+
+  # 15. Чтение любых ресурсов (для статистики)
+  - level: Metadata
+    verbs: ["get", "list", "watch"]
+    omitStages:
+      - "RequestReceived"
+
+  # 16. Все остальные операции
+  - level: Metadata
+    omitStages:
+      - "RequestReceived"
+
+  # ============================================================
+  # УРОВЕНЬ 4: ИСКЛЮЧЕНИЯ (не логируем)
+  # Системные операции для снижения нагрузки
+  # ============================================================
+
+  # Исключаем системные операции kube-system
+  - level: None
+    users: ["system:kube-proxy"]
+    verbs: ["watch"]
+    resources:
+      - group: ""
+        resources: ["endpoints", "services"]
+
+  # Исключаем healthz, readyz, livez
+  - level: None
+    nonResourceURLs:
+      - "/healthz*"
+      - "/readyz*"
+      - "/livez*"
+      - "/version"
+      - "/swagger*"
+
+  # Исключаем lease операции (слишком частые)
+  - level: None
+    resources:
+      - group: "coordination.k8s.io"
+        resources: ["leases"]
+
+---
+# ============================================================
+# ИНСТРУКЦИЯ ПО НАСТРОЙКЕ MINIKUBE
+# ============================================================
+#
+# 1. Создайте директорию для audit файлов:
+#    mkdir -p /tmp/k8s-audit
+#
+# 2. Скопируйте audit-policy.yaml:
+#    cp audit-policy.yaml /tmp/k8s-audit/
+#
+# 3. Запустите Minikube с audit:
+#    minikube start \
+#      --extra-config=apiserver.audit-policy-file=/tmp/k8s-audit/audit-policy.yaml \
+#      --extra-config=apiserver.audit-log-path=/tmp/k8s-audit/audit.log \
+#      --extra-config=apiserver.audit-log-maxage=30 \
+#      --extra-config=apiserver.audit-log-maxbackup=10 \
+#      --extra-config=apiserver.audit-log-maxsize=100
+#
+# 4. Проверьте, что audit работает:
+#    minikube ssh
+#    sudo ls -la /tmp/k8s-audit/
+#    sudo tail -f /tmp/k8s-audit/audit.log
+#
+# ============================================================

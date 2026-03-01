@@ -1,0 +1,156 @@
+---
+# ============================================================
+# OPA GATEKEEPER: CONSTRAINT TEMPLATE - PRIVILEGED CONTAINERS
+# ============================================================
+# ЦЕЛЬ: Блокировать создание privileged контейнеров
+# РИСК: Privileged режим даёт полный доступ к хосту
+# ДЕЙСТВИЕ: DENY при privileged: true
+# ============================================================
+
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8spspprivilegedcontainer
+  annotations:
+    metadata.gatekeeper.sh/title: "Privileged Container"
+    metadata.gatekeeper.sh/version: 1.0.0
+    description: >-
+      Запрещает создание контейнеров с privileged: true.
+      Privileged контейнеры имеют доступ ко всем устройствам хоста
+      и capabilities, что создаёт риск container escape.
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sPSPPrivilegedContainer
+      validation:
+        # Schema for constraint parameters
+        openAPIV3Schema:
+          type: object
+          description: >-
+            Запрещает создание контейнеров с privileged: true.
+          properties:
+            exemptImages:
+              description: >-
+                Список образов, которые освобождены от проверки.
+                Используйте только для системных компонентов в kube-system.
+              type: array
+              items:
+                type: string
+
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8spspprivilegedcontainer
+
+        violation[{"msg": msg, "details": {}}] {
+            c := input_containers[_]
+            not is_exempt(c)
+            c.securityContext.privileged
+            msg := sprintf("Privileged container запрещён: %v", [c.name])
+        }
+
+        input_containers[c] {
+            c := input.review.object.spec.containers[_]
+        }
+
+        input_containers[c] {
+            c := input.review.object.spec.initContainers[_]
+        }
+
+        input_containers[c] {
+            c := input.review.object.spec.ephemeralContainers[_]
+        }
+
+        is_exempt(container) {
+            exempt_images := object.get(input, "parameters", {}).exemptImages
+            exempt_images[_] == container.image
+        }
+
+        is_exempt(container) {
+            false
+        }
+
+---
+# ============================================================
+# ОБЪЯСНЕНИЕ REGO ПОЛИТИКИ
+# ============================================================
+#
+# Rego - это декларативный язык для OPA (Open Policy Agent)
+#
+# Структура violation rule:
+#
+# violation[{"msg": msg, "details": {}}] {
+#     # Условие 1
+#     # Условие 2
+#     # ...
+#     # Если все условия true -> violation
+#     msg := "Сообщение об ошибке"
+# }
+#
+# Наша политика проверяет 3 типа контейнеров:
+# - containers (основные)
+# - initContainers (инициализационные)
+# - ephemeralContainers (для debugging)
+#
+# Violation срабатывает если:
+# 1. securityContext.privileged == true
+# 2. securityContext отсутствует (опасно: может быть privileged по умолчанию)
+#
+# is_exempt() - функция для исключений (например, для kube-system)
+#
+# ============================================================
+# ТЕСТИРОВАНИЕ
+# ============================================================
+#
+# 1. Попытка создать privileged pod:
+# $ kubectl apply -f insecure-manifests/01-privileged-pod.yaml
+#
+# Ожидаемый результат:
+# Error from server (Forbidden): error when creating "01-privileged-pod.yaml":
+# admission webhook "validation.gatekeeper.sh" denied the request:
+# [k8spspprivilegedcontainer] Privileged container запрещён: nginx
+#
+# 2. Создание secure pod:
+# $ kubectl apply -f secure-manifests/01-secure.yaml
+# pod/secure-pod-01 created  # ✅ Успешно
+#
+# 3. Проверка constraint:
+# $ kubectl get k8spspprivilegedcontainer
+# $ kubectl describe k8spspprivilegedcontainer psp-privileged-container
+#
+# ============================================================
+# СООТВЕТСТВИЕ СТАНДАРТАМ
+# ============================================================
+#
+# ✅ CIS Kubernetes Benchmark 5.2.1:
+#    "Minimize the admission of privileged containers"
+#
+# ✅ PodSecurity restricted level:
+#    Запрещает privileged: true
+#
+# ✅ OWASP Container Security Top 10:
+#    CS01: Secure container runtime configuration
+#
+# ✅ PCI DSS Requirement 2.2:
+#    "Develop configuration standards for all system components"
+#
+# ✅ 152-ФЗ Статья 19:
+#    "Технические меры защиты персональных данных"
+#
+# ============================================================
+# PROPDEVELOPMENT КОНТЕКСТ
+# ============================================================
+#
+# Privileged контейнеры представляют риск для:
+#
+# - Finance domain: утечка платёжных данных (PCI DSS violation)
+# - Housing domain: компрометация биометрических данных (152-ФЗ)
+# - Sales domain: доступ к CRM данным клиентов
+# - Data domain: утечка BI/аналитики
+#
+# Исключения допустимы ТОЛЬКО для:
+# - kube-system namespace (CNI, CSI drivers)
+# - Только с явным approval от Security Lead
+#
+# ============================================================

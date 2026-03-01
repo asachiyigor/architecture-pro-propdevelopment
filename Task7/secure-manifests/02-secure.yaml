@@ -1,0 +1,179 @@
+---
+# ============================================================
+# БЕЗОПАСНЫЙ ПОД #2: БЕЗ HOSTPATH
+# ============================================================
+# ИСПРАВЛЕНО: Используется PersistentVolumeClaim вместо hostPath
+# СООТВЕТСТВИЕ: PodSecurity restricted, CIS Benchmark
+# СТАТУС: Будет УСПЕШНО СОЗДАН в audit-zone
+# ============================================================
+
+# Сначала создаём PersistentVolumeClaim
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: secure-storage-pvc
+  namespace: audit-zone
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  # storageClassName: standard  # Или ваш StorageClass
+
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: secure-pod-02
+  namespace: audit-zone
+  labels:
+    app: secure-example
+    security-compliant: "true"
+    version: v1
+spec:
+  securityContext:
+    # ✅ Pod-level security context
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 3000
+    fsGroup: 2000
+    seccompProfile:
+      type: RuntimeDefault
+
+  containers:
+  - name: alpine
+    image: alpine:3.18
+    command: ["sleep", "3600"]
+
+    securityContext:
+      # ✅ Container-level security context
+      runAsNonRoot: true
+      runAsUser: 1000
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+          - ALL
+
+    volumeMounts:
+    # ✅ ИСПРАВЛЕНО: Используем PVC вместо hostPath
+    - name: secure-storage
+      mountPath: /data
+      readOnly: false
+
+    # ✅ emptyDir для временных файлов
+    - name: tmp
+      mountPath: /tmp
+
+    resources:
+      requests:
+        memory: "32Mi"
+        cpu: "50m"
+      limits:
+        memory: "64Mi"
+        cpu: "100m"
+
+  volumes:
+  # ✅ ИСПРАВЛЕНО: PVC вместо hostPath
+  - name: secure-storage
+    persistentVolumeClaim:
+      claimName: secure-storage-pvc
+
+  # ✅ emptyDir для /tmp
+  - name: tmp
+    emptyDir: {}
+
+---
+# ============================================================
+# АЛЬТЕРНАТИВНЫЕ БЕЗОПАСНЫЕ ВАРИАНТЫ ХРАНИЛИЩА
+# ============================================================
+#
+# 1. PersistentVolumeClaim (используется выше)
+#    ✅ Изолированное хранилище для пода
+#    ✅ Управляется через StorageClass
+#    ✅ Резервное копирование
+#    ❌ Требует настройки PV/PVC
+#
+# 2. ConfigMap (для конфигурации)
+#    volumes:
+#    - name: config
+#      configMap:
+#        name: app-config
+#    ✅ Для read-only конфигурации
+#    ✅ Version control через Git
+#    ❌ Размер ограничен (1 МБ)
+#
+# 3. Secret (для чувствительных данных)
+#    volumes:
+#    - name: secrets
+#      secret:
+#        secretName: app-secrets
+#    ✅ Шифрование at-rest (если включено)
+#    ✅ RBAC контроль доступа
+#    ❌ Размер ограничен (1 МБ)
+#
+# 4. emptyDir (для временных файлов)
+#    volumes:
+#    - name: tmp
+#      emptyDir:
+#        medium: Memory  # Опционально: в RAM
+#        sizeLimit: 1Gi
+#    ✅ Быстрое хранилище
+#    ✅ Автоматическая очистка при удалении пода
+#    ❌ Данные теряются при перезапуске
+#
+# 5. CSI (Container Storage Interface)
+#    volumes:
+#    - name: csi-volume
+#      csi:
+#        driver: csi-driver.example.com
+#    ✅ Интеграция с cloud providers
+#    ✅ Snapshot, clone
+#    ❌ Требует CSI driver
+#
+# Почему НЕ hostPath:
+#
+# ❌ Доступ к файловой системе хоста
+# ❌ Нарушение изоляции
+# ❌ Риск чтения secrets других подов
+# ❌ Возможность модификации системных файлов
+# ❌ Не работает в multi-tenancy
+# ❌ PodSecurity restricted блокирует
+#
+# Исключения для hostPath (только в privileged namespace):
+#
+# 1. Системные компоненты (kube-system):
+#    - kubelet, kube-proxy
+#    - CNI plugins (Calico, Cilium)
+#    - Storage drivers
+#
+# 2. Мониторинг:
+#    - Node exporter (Prometheus)
+#    - Fluentd (логи из /var/log)
+#
+# 3. Security tools:
+#    - Falco (syscall monitoring)
+#    - Aqua, Sysdig (runtime security)
+#
+# Даже для этих случаев нужно:
+# - Минимальный path (не /)
+# - readOnly: true когда возможно
+# - Строгий RBAC
+# - Audit logging
+#
+# PropDevelopment рекомендации:
+#
+# - Finance: PVC с шифрованием для платёжных данных
+# - Housing: PVC с access control для биометрии
+# - Sales: PVC для CRM данных
+# - Data: PVC с snapshot для BI/аналитики
+#
+# Проверка соответствия:
+#
+# ✅ CIS Kubernetes Benchmark 5.2.4: No hostPath volumes
+# ✅ PodSecurity restricted: Блокирует hostPath
+# ✅ PCI DSS 3.4: Шифрование stored cardholder data
+# ✅ 152-ФЗ: Изоляция персональных данных
+#
+# ============================================================
